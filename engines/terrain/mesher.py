@@ -83,53 +83,27 @@ class TerrainMesher:
         return subsampled.astype(np.float32)
 
     def _generate_mesh(self, heightmap: np.ndarray, config: Any, lod_level: int) -> Dict[str, np.ndarray]:
-        """Generate mesh from heightmap using grid triangulation."""
+        """Generate a vectorized, Z-up terrain mesh (Blender/Unreal convention)."""
         h, w = heightmap.shape
-        world_w, world_h = config.world_size
-
-        # Vertex spacing in world units
-        dx = world_w / (w - 1)
-        dy = world_h / (h - 1)
-
-        # Generate vertex grid
-        vertices = np.zeros((h * w, 3), dtype=np.float32)
-        uvs = np.zeros((h * w, 2), dtype=np.float32)
-
-        for y in range(h):
-            for x in range(w):
-                idx = y * w + x
-                vertices[idx] = [
-                    x * dx,
-                    y * dy,
-                    heightmap[y, x]
-                ]
-                uvs[idx] = [x / (w - 1), 1.0 - y / (h - 1)]  # Flip V for texture coords
-
-        # Generate quad indices (two triangles per quad)
-        indices = []
-        for y in range(h - 1):
-            for x in range(w - 1):
-                a = y * w + x
-                b = y * w + x + 1
-                c = (y + 1) * w + x
-                d = (y + 1) * w + x + 1
-
-                # Triangle 1: a, b, d
-                indices.append([a, b, d])
-                # Triangle 2: d, c, a
-                indices.append([d, c, a])
-
-        indices = np.array(indices, dtype=np.uint32)
-
-        # Compute normals
+        if h < 2 or w < 2:
+            raise ValidationError("Heightmap must be at least 2x2.", code="INVALID_HEIGHTMAP")
+        world_w, world_d = map(float, config.world_size)
+        xs = np.linspace(-world_w / 2, world_w / 2, w, dtype=np.float32)
+        zs = np.linspace(-world_d / 2, world_d / 2, h, dtype=np.float32)
+        xx, zz = np.meshgrid(xs, zs)
+        vertices = np.column_stack((xx.reshape(-1), heightmap.astype(np.float32).reshape(-1), zz.reshape(-1)))
+        uvs = np.column_stack((
+            np.tile(np.linspace(0.0, 1.0, w, dtype=np.float32), h),
+            np.repeat(1.0 - np.linspace(0.0, 1.0, h, dtype=np.float32), w),
+        ))
+        grid = np.arange(h * w, dtype=np.uint32).reshape(h, w)
+        a = grid[:-1, :-1].reshape(-1)
+        b = grid[:-1, 1:].reshape(-1)
+        c = grid[1:, 1:].reshape(-1)
+        d = grid[1:, :-1].reshape(-1)
+        indices = np.vstack((np.column_stack((a, b, c)), np.column_stack((c, d, a)))).astype(np.uint32)
         normals = self._compute_vertex_normals(vertices, indices, (h, w))
-
-        return {
-            "vertices": vertices,
-            "indices": indices,
-            "uvs": uvs,
-            "normals": normals,
-        }
+        return {"vertices": vertices, "indices": indices, "uvs": uvs, "normals": normals}
 
     def _compute_vertex_normals(self, vertices: np.ndarray, indices: np.ndarray,
                                 grid_size: Tuple[int, int]) -> np.ndarray:
