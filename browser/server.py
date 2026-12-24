@@ -80,7 +80,7 @@ class RigRequest(BaseModel):
     mesh_path: str
     preset_name: str = "biped_simple"
     skinning_method: str = "heat_diffusion"
-    max_influences: int = 4
+    max_influences: int = Field(default=4, ge=1, le=8)
     output_dir: Optional[str] = None
     async_mode: bool = False
 
@@ -89,9 +89,9 @@ class AnimationGenerateRequest(BaseModel):
     mesh_path: str
     preset_name: str = "biped_simple"
     motion_type: str = "walk"
-    speed: float = 1.0
+    speed: float = Field(default=1.0, gt=0.0, le=10.0)
     skinning_method: str = "heat_diffusion"
-    max_influences: int = 4
+    max_influences: int = Field(default=4, ge=1, le=8)
     output_dir: Optional[str] = None
     async_mode: bool = False
 
