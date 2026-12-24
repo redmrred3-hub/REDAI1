@@ -3,7 +3,8 @@ from __future__ import annotations
 
 import logging
 import random
-from dataclasses import dataclass
+import json
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -20,7 +21,7 @@ class Instance:
     rotation: np.ndarray    # (4,) quaternion float32
     scale: np.ndarray       # (3,) float32
     material: Optional[str] = None  # Texture/splatmap index
-    properties: Dict[str, Any] = None  # Custom properties
+    properties: Dict[str, Any] = field(default_factory=dict)  # Custom properties
 
 
 @dataclass
@@ -125,7 +126,7 @@ class TerrainInstancing:
 
             # Random position
             x = self._rng.randint(0, w - 1)
-            z = random.randint(0, h - 1)
+            z = self._rng.randint(0, h - 1)
 
             if not self._is_valid_position(x, z, heightmap, config):
                 continue
@@ -138,7 +139,7 @@ class TerrainInstancing:
             rot = self._euler_to_quat([0, 0, roll])
 
             # Random scale
-            scale = random.uniform(0.5, 2.0)
+            scale = self._rng.uniform(0.5, 2.0)
 
             # Material based on splatmap
             if config.valid_material_layers:
@@ -249,9 +250,9 @@ class TerrainInstancing:
             # Scale
             scale = random.uniform(2.0, 8.0)
 
-            pos = np.array([float(x) / heightmap.shape[1] * 100 - 50,
-                           0.0,
-                           float(z) / heightmap.shape[0] * 100 - 50])
+            pos = np.array([float(x) / max(1, heightmap.shape[1] - 1) * config.world_size[0] - config.world_size[0] / 2,
+                           float(height),
+                           float(z) / max(1, heightmap.shape[0] - 1) * config.world_size[1] - config.world_size[1] / 2])
 
             instance = Instance(
                 name=f"tree_{len(instances)}",
@@ -263,6 +264,27 @@ class TerrainInstancing:
             instances.append(instance)
 
         return instances
+
+    def export_instances(self, terrain_data: Any, output_dir: Path) -> List[str]:
+        """Export foliage/rock/tree transforms as an engine-neutral JSON manifest."""
+        output_dir = Path(output_dir)
+        output_dir.mkdir(parents=True, exist_ok=True)
+        payload = {}
+        for kind, items in (terrain_data.instances or {}).items():
+            payload[kind] = [
+                {
+                    "name": item.name,
+                    "position": np.asarray(item.position, dtype=float).tolist(),
+                    "rotation_xyzw": np.asarray(item.rotation, dtype=float).tolist(),
+                    "scale": np.asarray(item.scale, dtype=float).tolist(),
+                    "material": item.material,
+                    "properties": item.properties or {},
+                }
+                for item in items
+            ]
+        path = output_dir / "terrain_instances.json"
+        path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+        return [str(path)]
 
     @staticmethod
     def _euler_to_quat(euler: List[float]) -> np.ndarray:
