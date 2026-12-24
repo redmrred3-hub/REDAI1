@@ -47,12 +47,12 @@ class MeshOptimizationEngine:
         generate_uvs: bool = True,
         repair: bool = True,
         remove_unreferenced: bool = True,
-        file_type: str = "glb",
+        file_type: Optional[str] = None,
     ) -> Dict[str, Any]:
         src = Path(mesh_path).expanduser().resolve()
         if not src.is_file():
             raise FileNotFoundError(f"Mesh does not exist: {src}")
-        fmt = str(file_type or (Path(output_path).suffix.lstrip(".") if output_path else src.suffix.lstrip("."))).lower()
+        fmt = str(file_type or (Path(output_path).suffix.lstrip(".") if output_path else (src.suffix.lstrip(".") or "glb"))).lower()
         if fmt not in self.SUPPORTED_FORMATS:
             raise ValidationError(f"Unsupported optimization export format: {fmt}", code="UNSUPPORTED_FORMAT")
 
