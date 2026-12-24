@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import logging
+import hashlib
 import time
 import copy
 from types import SimpleNamespace
@@ -178,6 +179,7 @@ class TerrainEngine:
     def _apply_prompt_to_config(self, config: TerrainConfig, prompt: str) -> TerrainConfig:
         """Modify terrain config based on natural language prompt."""
         lower = prompt.lower()
+        prompt_seed = int.from_bytes(hashlib.sha256(prompt.encode("utf-8")).digest()[:4], "big") % 10000
 
         # Biome types
         if any(k in lower for k in ["desert", "sand", "arid", "dunes"]):
@@ -187,7 +189,7 @@ class TerrainEngine:
             config.max_height = 300.0
             config.noise_octaves = 8
         elif any(k in lower for k in ["forest", "woods", "trees", "jungle"]):
-            config.seed = int.from_bytes(hashlib.sha256(prompt.encode('utf-8')).digest()[:4], 'big') % 10000
+            config.seed = prompt_seed
             config.tree_density = 0.002
             config.grass_density = 0.02
         elif any(k in lower for k in ["swamp", "marsh", "wetland", "bog"]):
