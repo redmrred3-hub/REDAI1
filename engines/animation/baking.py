@@ -404,9 +404,12 @@ class AnimationBaking:
             "format": "gltf",
             "name": clip.name,
             "duration": clip.duration,
+            "data_only_manifest": True,
+            "binary_asset_written": False,
+            "note": "This is animation data, not a complete glTF buffer/accessor package.",
             "tracks": {
                 bone: {
-                    "times": np.linspace(0, clip.duration, len(track)).tolist(),
+                    "times": (np.arange(len(track), dtype=np.float32) / float(clip.fps)).tolist(),
                     "positions": track[:, :3].tolist(),
                     "rotations": track[:, 3:].tolist(),
                 }
@@ -421,6 +424,9 @@ class AnimationBaking:
             "sequence_name": clip.name,
             "frame_rate": clip.fps,
             "num_frames": clip.num_frames(),
+            "duration": clip.duration,
+            "data_only_manifest": True,
+            "binary_asset_written": False,
             "tracks": {
                 bone: {
                     "positions": track[:, :3].tolist(),
@@ -437,6 +443,8 @@ class AnimationBaking:
             "clip_name": clip.name,
             "frame_rate": clip.fps,
             "length": clip.duration,
+            "data_only_manifest": True,
+            "binary_asset_written": False,
             "tracks": {
                 bone: {
                     "positions": track[:, :3].tolist(),
