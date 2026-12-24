@@ -112,6 +112,14 @@ class TerrainEngine:
             raise ValidationError("Terrain lod_levels must be between 1 and 12.", code="INVALID_LOD_LEVELS")
         if int(config.splat_layers) != 5:
             raise ValidationError("The current biome texturing pipeline requires exactly five splat layers.", code="INVALID_SPLAT_LAYER_COUNT")
+        for density_name in ("grass_density", "rock_density", "tree_density"):
+            density = float(getattr(config, density_name))
+            if not np.isfinite(density) or density < 0:
+                raise ValidationError(f"{density_name} must be finite and non-negative.", code="INVALID_INSTANCE_DENSITY")
+        if int(config.erosion_iterations) < 0 or int(config.erosion_iterations) > 100000:
+            raise ValidationError("erosion_iterations must be between 0 and 100000.", code="INVALID_EROSION_ITERATIONS")
+        if int(config.noise_octaves) < 1 or int(config.noise_octaves) > 12:
+            raise ValidationError("noise_octaves must be between 1 and 12.", code="INVALID_NOISE_OCTAVES")
 
         # 1. Generate deterministic heightmap and apply bounded erosion.
         heightmap = self.procedural.generate_heightmap(config)
