@@ -79,7 +79,7 @@ def inspect() -> dict[str, Any]:
         seen.add(key)
         weights.extend(_find_files(root, WEIGHT_NAMES))
         configs.extend(_find_files(root, CONFIG_NAMES))
-        if weights:
+        if any("dit" in str(p).lower() or "shape" in str(p).lower() for p in weights):
             break
 
     shape_weights = [p for p in weights if "dit" in str(p).lower() or "shape" in str(p).lower()]
