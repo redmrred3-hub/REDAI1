@@ -200,6 +200,12 @@ class RiggingEngine:
         num_vertices = len(vertices)
         bone_names = [b["name"] for b in skeleton.bones]
         num_bones = len(bone_names)
+        max_influences = int(max_influences)
+        if num_vertices == 0 or num_bones == 0:
+            raise ValidationError("Skinning requires a non-empty mesh and skeleton.", code="EMPTY_SKINNING_INPUT")
+        if max_influences < 1:
+            raise ValidationError("max_influences must be at least one.", code="INVALID_SKINNING_INFLUENCES")
+        max_influences = min(max_influences, num_bones)
 
         weights = np.zeros((num_vertices, num_bones), dtype=np.float32)
 
@@ -214,8 +220,16 @@ class RiggingEngine:
 
         # Normalize weights per vertex
         row_sums = weights.sum(axis=1, keepdims=True)
-        row_sums[row_sums == 0] = 1.0
+        empty_rows = row_sums[:, 0] <= 1e-12
+        row_sums[empty_rows] = 1.0
         weights = weights / row_sums
+        if np.any(empty_rows):
+            bone_positions = np.asarray([bone["pos"] for bone in skeleton.bones], dtype=np.float32)
+            nearest = np.argmin(
+                np.linalg.norm(vertices[empty_rows, None, :] - bone_positions[None, :, :], axis=2),
+                axis=1,
+            )
+            weights[np.flatnonzero(empty_rows), nearest] = 1.0
 
         # Convert to dict format
         result = {name: weights[:, i] for i, name in enumerate(bone_names)}
@@ -324,8 +338,8 @@ class RiggingEngine:
                     {
                         "name": b["name"],
                         "parent": b.get("parent"),
-                        "head": b["pos"],
-                        "tail": np.array(b["pos"]) + np.array([0, 0, 0.1]),
+                        "head": np.asarray(b["pos"], dtype=float).tolist(),
+                        "tail": (np.asarray(b["pos"], dtype=float) + np.array([0, 0, 0.1])).tolist(),
                         "roll": 0.0,
                     }
                     for b in skeleton.bones
@@ -368,6 +382,8 @@ class RiggingEngine:
         """Export rig data for runtime use."""
         import json
 
+        output_path = Path(output_path)
+        output_path.parent.mkdir(parents=True, exist_ok=True)
         data = {
             "skeleton": {
                 "name": skeleton.name,
@@ -375,9 +391,9 @@ class RiggingEngine:
                     {
                         "name": b["name"],
                         "parent": b.get("parent"),
-                        "bind_pos": b["pos"],
-                        "bind_rot": b.get("rot", [0, 0, 0, 1]),
-                        "scale": b.get("scale", [1, 1, 1]),
+                        "bind_pos": np.asarray(b.get("bind_pos", b["pos"]), dtype=float).tolist(),
+                        "bind_rot": np.asarray(b.get("bind_rot", b.get("rot", [0, 0, 0, 1])), dtype=float).tolist(),
+                        "scale": np.asarray(b.get("scale", [1, 1, 1]), dtype=float).tolist(),
                     }
                     for b in skeleton.bones
                 ]
