@@ -10,7 +10,7 @@ This document strictly distinguishes between implemented code, locally executed 
 - **Stage 4 — Image-to-3D:** `engines/image_to_3d/hunyuan_adapter.py` (Hunyuan3D-2.1 lazy loader reusing `/kaggle/input/datasets/volo000/red-ai-hunyuan3d-2-1-models/Hunyuan3D-2.1` without downloading duplicate weights).
 - **Stage 5 — 3D Geometry Engine:** `engines/geometry/processor.py` (mesh inspection, NaN/degenerate/floater cleanup, normal repair, `xatlas`/box UV unwrapping, quadric/vertex-cluster decimation, validated GLB/OBJ/PLY/STL export).
 - **Stage 6 — PBR Material & Texture Engine:** `engines/texture/` (`MaterialTextureEngine`, tileable Albedo/Roughness/Metallic/Normal/AO map generator, `pygltflib` PBR GLB packer, staged `Hunyuan3DPaintPipeline` adapter).
-- **Stage 7 — Browser Interface:** `browser/server.py` + `browser/static/` (dark futuristic FastAPI Studio with offline-capable interactive GLB 3D viewport across all 10 sections) + `browser/app.py` (Gradio 5/6 Kaggle `--share` launcher).
+- **Stage 7 — Browser Interface:** `browser/server.py` + `browser/static/` (classic light FastAPI Studio with offline-capable interactive GLB 3D viewport across its sections) + `browser/app.py` (Gradio 5/6 Kaggle `--share` launcher).
 - **Stage 8 & 9 — Blender 5.1 Intelligence & Controller:** `blender/validation/`, `blender/operations/`, `blender/communication/bridge_server.py`, `blender/communication/client.py`, `blender/controller/manager.py`.
 - **Stage 10 — Unreal Engine 5.8 Export:** `exports/unreal_exporter.py`.
 - **Stage 11 — Model Library:** `model_library/library_manager.py`.
