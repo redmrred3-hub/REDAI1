@@ -1,20 +1,28 @@
-# Maker: image -> Hunyuan3D-2.1 shape -> Blender finishing
+# Maker: image -> Hunyuan3D-2.1 shape -> Blender 5.3.1 finishing
 
-## Kaggle
-Enable GPU and Internet, attach `mrredred/hunyuan3d-2-1`, `mrredred/blender-5-3-1`
-and `a23dco/a23d-pbr-materials-sample`, set up the repo dependencies, then:
+## Kaggle: test first (no GPU, no model file)
+Internet on. Blender 5.3.1 is downloaded and checksum verified if none is found.
 
-    !git clone -b maker https://github.com/redmrred3-hub/REDAI1
-    %cd REDAI1
-    !python -m maker.run --image /kaggle/input/YOUR/photo.png --textures /kaggle/input/YOUR/material_folder --rig --out /kaggle/working/out
+    !apt-get install -y -qq libxrender1 libxi6 libxkbcommon0 libsm6 libxfixes3 libxxf86vm1 libegl1
+    !git clone -b maker https://github.com/redmrred3-hub/REDAI1 /kaggle/working/maker-test
+    %cd /kaggle/working/maker-test
+    !python -m maker.run --demo --humanoid --cape --skin --preview --out /kaggle/working/demo
 
-`--mesh file.glb` skips generation. `--catalog` writes every operator of your Blender to `operators.json`.
-`--steps steps.json` runs your own plan, e.g.
+## Full Blender window on a virtual screen
+    !apt-get install -y -qq xvfb xauth x11-apps imagemagick
+Then add `--gui`. A screenshot is saved as `window.png`. In a `--steps` file, an `"area"` such as
+`"ShaderNodeTree"` or `"UV"` opens that editor for operators that need it.
 
-    [{"do": "cleanup"}, {"do": "op", "name": "object.shade_flat"}, {"do": "export", "formats": ["glb"]}]
+## From a photo (GPU)
+Run `scripts/kaggle_setup.py` first and attach a dataset containing `hunyuan3d-dit-v2-1/model.fp16.ckpt`.
+
+    !python -m maker.run --image /kaggle/input/YOUR/photo.png --out /kaggle/working/out
+
+Add `--humanoid --cape` only for an upright A or T pose character. `--textures FOLDER` applies PBR maps.
 
 ## Status
-Tested: the Blender steps on Blender 4.0.2 (CPU) with a test mesh.
-Not tested: Blender 5.3.1, Kaggle, the Hunyuan step, your datasets.
-Not built: AI planner (chooses steps from a request), humanoid rig, cloth, hair, skin.
-Some operators need a UI area and will fail in background mode.
+Tested on the official Blender 5.3.1 Linux build (CPU) with test meshes: cleanup, UV, materials,
+AO bake, spine and humanoid rigs, walk, cape cloth, export (GLB re-import checked), render, window mode.
+Not tested: Kaggle, Hunyuan generation, your datasets, the Blender auto-download.
+Not built: AI planner, hair, face rig, photo-real skin textures.
+Skin pore bump shows in Blender renders but is not stored in GLB or FBX.

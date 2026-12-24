@@ -3,10 +3,14 @@
 job = {"mesh": path, "out": dir, "steps": [{"do": name, ...args}]}
 "op" steps can call any operator this Blender build registers.
 """
-import json, math, sys, traceback
+import json, math, os, subprocess, sys, traceback
+from contextlib import nullcontext
 from pathlib import Path
 
 import bpy
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import features
 
 MAPS = {  # Principled input -> filename keywords
     "Base Color": ("basecolor", "base_color", "albedo", "diffuse", "color"),
@@ -101,13 +105,15 @@ def find_map(folder, keys):
     return None
 
 
-def do_material(state, textures=None, color=(0.6, 0.6, 0.6, 1), roughness=0.5):
+def do_material(state, textures=None, color=(0.6, 0.6, 0.6, 1), roughness=0.5, preset=None):
     mat = bpy.data.materials.new("maker_mat")
     mat.use_nodes = True
     nodes, link = mat.node_tree.nodes, mat.node_tree.links.new
     bsdf = next(n for n in nodes if n.type == "BSDF_PRINCIPLED")
     bsdf.inputs["Base Color"].default_value = color
     bsdf.inputs["Roughness"].default_value = roughness
+    if preset == "skin":
+        features.skin(mat, max(state["mesh"].dimensions))
     if textures:
         used = []
         for socket, keys in MAPS.items():
@@ -198,13 +204,26 @@ def do_export(state, formats=("glb", "fbx", "blend")):
     for fmt in formats:
         path = str(state["out"] / f"model.{fmt}")
         if fmt == "glb":
-            bpy.ops.export_scene.gltf(filepath=path, export_format="GLB")
+            bpy.ops.export_scene.gltf(filepath=path, export_format="GLB", export_animation_mode="SCENE",
+                                      export_anim_scene_split_object=False)
         elif fmt == "fbx":
-            bpy.ops.export_scene.fbx(filepath=path, add_leaf_bones=False, path_mode="COPY", embed_textures=True)
+            bpy.ops.export_scene.fbx(filepath=path, add_leaf_bones=False, path_mode="COPY",
+                                     embed_textures=True, object_types={"ARMATURE", "MESH"})
         elif fmt == "blend":
             bpy.ops.wm.save_as_mainfile(filepath=path)
         else:
             raise ValueError(f"unknown format {fmt}")
+
+
+def window_context(editor="VIEW_3D"):
+    """GUI mode only: turn the largest editor into the one an operator needs."""
+    window = bpy.context.window_manager.windows[0]
+    area = max(window.screen.areas, key=lambda a: a.width * a.height)
+    area.ui_type = editor
+    with bpy.context.temp_override(window=window):
+        bpy.ops.wm.redraw_timer(type="DRAW_WIN_SWAP", iterations=1)  # let the editor initialise
+    region = next(r for r in area.regions if r.type == "WINDOW")
+    return bpy.context.temp_override(window=window, area=area, region=region)
 
 
 def do_op(state, name, args=None):
@@ -216,7 +235,9 @@ def do_op(state, name, args=None):
 
 
 STEPS = {"import": do_import, "cleanup": do_cleanup, "uv": do_uv, "material": do_material,
-         "bake": do_bake, "rig": do_rig, "animate": do_animate, "export": do_export, "op": do_op}
+         "bake": do_bake, "rig": do_rig, "animate": do_animate, "export": do_export, "op": do_op,
+         "humanoid_rig": features.humanoid_rig, "walk": features.walk, "cape": features.cape,
+         "render": features.render, "demo": features.demo_character}
 
 
 def run(job):
@@ -224,7 +245,7 @@ def run(job):
     out.mkdir(parents=True, exist_ok=True)
     bpy.ops.object.select_all(action="SELECT")
     bpy.ops.object.delete()
-    state = {"out": out, "warnings": []}
+    state = {"out": out, "warnings": [], "gui": bool(job.get("gui"))}
     report = {"blender": bpy.app.version_string, "steps": [], "ok": True}
     if job.get("catalog"):
         ops = catalog()
@@ -232,9 +253,12 @@ def run(job):
         report["operators"] = len(ops)
     steps = ([{"do": "import", "path": job["mesh"]}] if job.get("mesh") else []) + job.get("steps", [])
     for step in steps:
-        args = {k: v for k, v in step.items() if k != "do"}
+        args = {k: v for k, v in step.items() if k not in ("do", "area")}
         try:
-            STEPS[step["do"]](state, **args)
+            if step.get("area") and not state["gui"]:
+                raise ValueError("area needs GUI mode (--gui)")
+            with window_context(step.get("area", "VIEW_3D")) if state["gui"] else nullcontext():
+                STEPS[step["do"]](state, **args)
             report["steps"].append({"do": step["do"], "ok": True})
         except Exception as exc:
             traceback.print_exc()
@@ -247,6 +271,36 @@ def run(job):
     return report["ok"]
 
 
+def run_in_window(job):
+    """Run after the window exists, then screenshot the virtual display and quit."""
+    result = {"code": 1}
+
+    def work():
+        try:
+            result["code"] = 0 if run(job) else 1
+            with window_context():
+                if bpy.context.object and bpy.context.object.mode != "OBJECT":
+                    bpy.ops.object.mode_set(mode="OBJECT")
+                bpy.ops.object.select_all(action="SELECT")
+                bpy.ops.view3d.view_selected()
+        except Exception:
+            traceback.print_exc()
+        bpy.app.timers.register(finish, first_interval=8, persistent=True)
+
+    def finish():
+        shot = Path(job["out"]) / "window.png"
+        if subprocess.run(f'xwd -root -silent | convert xwd:- "{shot}"', shell=True).returncode:
+            print("screenshot skipped: install x11-apps and imagemagick")
+        sys.stdout.flush()
+        os._exit(result["code"])
+
+    bpy.context.preferences.view.show_splash = False
+    bpy.app.timers.register(work, first_interval=2, persistent=True)
+
+
 if __name__ == "__main__":
-    job_file = sys.argv[sys.argv.index("--") + 1]
-    sys.exit(0 if run(json.loads(Path(job_file).read_text())) else 1)
+    job = json.loads(Path(sys.argv[sys.argv.index("--") + 1]).read_text())
+    if job.get("gui"):
+        run_in_window(job)
+    else:
+        sys.exit(0 if run(job) else 1)
