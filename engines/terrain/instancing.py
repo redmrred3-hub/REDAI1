@@ -253,8 +253,8 @@ class TerrainInstancing:
                 continue
 
             # Random rotation
-            rot_y = self._rng.uniform(0, 2 * 3.14159)
-            rot = self._euler_to_quat([0, rot_y, 0])
+            rot_z = self._rng.uniform(0, 2 * 3.14159)
+            rot = self._euler_to_quat([0, 0, rot_z])
 
             # Scale
             scale = self._rng.uniform(2.0, 8.0)
