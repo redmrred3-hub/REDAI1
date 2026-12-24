@@ -39,6 +39,8 @@ def test_dimension_extraction(isolated_core):
 
 
 def test_conversational_assistant_advisory_inspect_and_compound_chain(isolated_core):
+    # Keep CI fast while exercising the complete CPU pipeline.
+    isolated_core.config.set("texture.default_texture_resolution", 128)
     advice = isolated_core.execute_command("How should I optimize polycount for Unreal Engine?")
     assert advice["plan"]["task_type"] == "assistant_advice"
     assert "generation" not in advice
