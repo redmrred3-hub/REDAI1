@@ -64,6 +64,11 @@ def main() -> int:
     cfg = ConfigManager()
     cfg.ensure_directories()
 
+    # On Kaggle, confirm CUDA and the mounted shape checkpoint before any
+    # package installation or source checkout.
+    if cfg.environment == "kaggle":
+        run([sys.executable, str(ROOT / "scripts" / "kaggle_preflight.py")], cwd=ROOT)
+
     if args.install_deps:
         req_file = ROOT / ("requirements-kaggle.txt" if cfg.environment == "kaggle" else "requirements.txt")
         run([sys.executable, "-m", "pip", "install", "-r", str(req_file)])
