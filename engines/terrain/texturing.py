@@ -130,43 +130,9 @@ class TerrainTexturing:
         return slope
 
     def generate_splatmap(self, heightmap: np.ndarray, config: Any) -> np.ndarray:
-        """Generate splatmap (weight maps for texture layers)."""
-        h, w = heightmap.shape
-        num_layers = len(self.DEFAULT_LAYERS)
-        splatmap = np.zeros((h, w, num_layers), dtype=np.float32)
-
-        # Normalize heightmap
-        hm_norm = (heightmap - heightmap.min()) / (heightmap.max() - heightmap.min() + 1e-6)
-        slope = self._compute_slope(heightmap)
-        slope_norm = slope / 90.0
-
-        # Compute weights for each layer
-        for i, layer_def in enumerate(self.DEFAULT_LAYERS):
-            h_min, h_max = layer_def["height_range"]
-            s_min, s_max = layer_def["slope_range"]
-
-            # Height weight
-            height_weight = np.clip((hm_norm - h_min) / (h_max - h_min + 1e-6), 0, 1)
-            height_weight = np.where((hm_norm >= h_min) & (hm_norm <= h_max), 1.0,
-                                    1.0 - np.abs(hm_norm - (h_min + h_max) / 2) / ((h_max - h_min) / 2 + 1e-6))
-            height_weight = np.clip(height_weight, 0, 1)
-
-            # Slope weight
-            slope_weight = np.clip((slope_norm - s_min/90) / (s_max/90 - s_min/90 + 1e-6), 0, 1)
-            slope_weight = np.where((slope_norm >= s_min/90) & (slope_norm <= s_max/90), 1.0,
-                                   1.0 - np.abs(slope_norm - (s_min/90 + s_max/90) / 2) / ((s_max - s_min)/90 / 2 + 1e-6))
-            slope_weight = np.clip(slope_weight, 0, 1)
-
-            # Combine
-            weight = height_weight * slope_weight
-            splatmap[:, :, i] = weight
-
-        # Normalize so weights sum to 1
-        weight_sum = splatmap.sum(axis=2, keepdims=True)
-        weight_sum[weight_sum == 0] = 1.0
-        splatmap = splatmap / weight_sum
-
-        return splatmap
+        """Generate the canonical five-channel biome mask used by terrain generation."""
+        from engines.terrain.procedural import ProceduralTerrain
+        return ProceduralTerrain.generate_splatmap(heightmap, config)
 
     def generate_detail_textures(self, base_size: int = 512, seed: int = 42) -> Dict[str, np.ndarray]:
         """Generate repeatable procedural detail textures for each terrain layer."""
