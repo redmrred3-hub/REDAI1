@@ -114,9 +114,8 @@ def test_rigging_weights_and_exports_are_valid_json(isolated_core, tmp_path):
 
     operations = isolated_core.rigging.create_rig_in_blender(skeleton, str(tmp_path / "mesh.glb"))
     json.dumps(operations)
-    assert len(operations["operations"]) == 1
-    assert operations["operations"][0]["action"] == "create_armature"
-    assert operations["operations"][0]["params"]["preset"] == "biped_simple"
+    assert [op["action"] for op in operations["operations"]] == ["import_asset", "create_armature"]
+    assert operations["operations"][1]["params"]["preset"] == "biped_simple"
     assert operations["custom_skeleton_exported_separately"] is True
 
 
