@@ -420,7 +420,7 @@ class RedAICore:
         """Run standalone mesh optimization and persist the report."""
         result = self.optimization.optimize(
             mesh_path=mesh_path,
-            target_faces=target_faces or int(self.config.get("optimization.target_faces", 100000)),
+            target_faces=(int(self.config.get("optimization.target_faces", 100000)) if target_faces is None else int(target_faces)),
             output_path=output_path,
             generate_uvs=True,
         )
@@ -493,7 +493,7 @@ class RedAICore:
         if optimize_mesh:
             optimization = self.optimization.optimize(
                 mesh_path=current,
-                target_faces=target_faces or int(self.config.get("optimization.target_faces", 100000)),
+                target_faces=(int(self.config.get("optimization.target_faces", 100000)) if target_faces is None else int(target_faces)),
                 generate_uvs=True,
             )
             stages["optimization"] = optimization
