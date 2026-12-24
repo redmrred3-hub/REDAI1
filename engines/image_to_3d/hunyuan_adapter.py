@@ -287,13 +287,13 @@ class HunyuanImageTo3DEngine:
                 code="UNSUPPORTED_IMAGE",
             )
 
-        steps_val = int(steps or self.core.config.get("generation.default_steps", 25))
-        guidance_val = float(guidance if guidance is not None else self.core.config.get("generation.default_guidance", 5.0))
-        octree_val = int(octree_resolution or self.core.config.get("generation.default_octree_resolution", 256))
-        chunks_val = int(num_chunks or self.core.config.get("generation.default_num_chunks", 12000))
-        seed_val = int(seed if seed is not None else self.core.config.get("generation.default_seed", 1234))
+        steps_val = int(steps or self.core.config.get("image_to_3d.default_steps", 25))
+        guidance_val = float(guidance if guidance is not None else self.core.config.get("image_to_3d.default_guidance", 5.0))
+        octree_val = int(octree_resolution or self.core.config.get("image_to_3d.default_octree_resolution", 256))
+        chunks_val = int(num_chunks or self.core.config.get("image_to_3d.default_num_chunks", 8000))
+        seed_val = int(seed if seed is not None else self.core.config.get("image_to_3d.default_seed", 1234))
         rembg_flag = bool(
-            self.core.config.get("generation.enable_background_removal", True)
+            self.core.config.get("image_to_3d.enable_background_removal", True)
             if remove_background is None
             else remove_background
         )
@@ -318,7 +318,7 @@ class HunyuanImageTo3DEngine:
             if low_vram and not getattr(pipeline, "_redai_cpu_offload", False):
                 _move_pipeline_device(pipeline, "cuda")
 
-            gen = torch.Generator().manual_seed(seed_val)
+            gen = torch.Generator(device="cuda").manual_seed(seed_val)
             inf_ctx = torch.inference_mode() if hasattr(torch, "inference_mode") else contextlib.nullcontext()
             with inf_ctx:
                 result = pipeline(
