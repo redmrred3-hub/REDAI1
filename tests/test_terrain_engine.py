@@ -23,7 +23,7 @@ def _small_terrain(core, seed=123):
     )
 
 
-def test_terrain_pipeline_builds_valid_y_up_lods(isolated_core):
+def test_terrain_pipeline_builds_valid_z_up_lods(isolated_core):
     terrain = _small_terrain(isolated_core)
 
     assert terrain.heightmap.shape == (32, 32)
@@ -89,3 +89,12 @@ def test_terrain_export_package_and_height_queries(isolated_core, tmp_path: Path
         terrain, np.array([0.0, 0.0, center_height - 1.0], dtype=np.float32)
     )
     assert collision["collision"] is True
+
+
+def test_terrain_detail_textures_are_deterministic(isolated_core):
+    engine = isolated_core.terrain.texturing
+    first = engine.generate_detail_textures(base_size=128, seed=77)
+    second = engine.generate_detail_textures(base_size=128, seed=77)
+    assert first.keys() == second.keys()
+    for name in first:
+        assert np.array_equal(first[name], second[name])
