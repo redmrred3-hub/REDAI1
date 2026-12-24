@@ -104,6 +104,11 @@ class AnimationEngine:
                 value = np.asarray(bone.get(key, default), dtype=np.float32)
                 if value.shape != (length,) or not np.isfinite(value).all():
                     raise ValidationError(f"Bone '{bone['name']}' has invalid {key}.", code="INVALID_BONE_TRANSFORM")
+                if key == "bind_rot":
+                    norm = float(np.linalg.norm(value))
+                    if norm <= 1e-8:
+                        raise ValidationError(f"Bone '{bone['name']}' has a zero bind quaternion.", code="INVALID_BONE_TRANSFORM")
+                    bone["bind_rot"] = (value / norm).tolist()
         skeleton.bone_map = {bone_name: index for index, bone_name in enumerate(names)}
         sid = skeleton.name or str(uuid.uuid4())[:8]
         self.skeletons[sid] = skeleton
@@ -122,6 +127,10 @@ class AnimationEngine:
             arr = np.asarray(track, dtype=np.float32)
             if arr.ndim != 2 or arr.shape[1] != 7 or arr.shape[0] < 1 or not np.isfinite(arr).all():
                 raise ValidationError(f"Animation track '{bone_name}' must be a finite (frames, 7) array.", code="INVALID_ANIMATION_TRACK")
+            quaternion_norms = np.linalg.norm(arr[:, 3:], axis=1, keepdims=True)
+            if np.any(quaternion_norms <= 1e-8):
+                raise ValidationError(f"Animation track '{bone_name}' contains a zero quaternion.", code="INVALID_ANIMATION_QUATERNION")
+            arr[:, 3:] /= quaternion_norms
             clip.tracks[bone_name] = arr
         cid = clip.name or str(uuid.uuid4())[:8]
         self.clips[cid] = clip
