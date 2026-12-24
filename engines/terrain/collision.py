@@ -47,10 +47,13 @@ class TerrainCollision:
         b = grid[:-1, 1:].reshape(-1)
         c = grid[1:, 1:].reshape(-1)
         d = grid[1:, :-1].reshape(-1)
-        faces = np.vstack((np.column_stack((a, b, c)), np.column_stack((c, d, a)))).astype(np.uint32)
+        # Match the terrain's +Y-up coordinate system.
+        faces = np.vstack((np.column_stack((a, c, b)), np.column_stack((c, a, d)))).astype(np.uint32)
         mesh = trimesh.Trimesh(vertices=vertices, faces=faces, process=False)
         if not mesh.is_winding_consistent:
             trimesh.repair.fix_winding(mesh)
+        if len(mesh.face_normals) and float(np.mean(mesh.face_normals[:, 1])) < 0:
+            mesh.invert()
         return {
             "vertices": vertices,
             "indices": faces,
