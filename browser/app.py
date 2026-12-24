@@ -110,6 +110,7 @@ button.secondary {
 button { transition: background-color 0.12s ease, border-color 0.12s ease !important; }
 pre, code { background: #f5f6f8 !important; color: #20242a !important; }
 table { border-collapse: collapse !important; }
+"""
 
 
 
