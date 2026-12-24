@@ -17,9 +17,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--image", required=True, help="Input PNG/JPG/WEBP image")
     parser.add_argument("--output", default="/kaggle/working/RED_AI_shape_smoke.glb")
     parser.add_argument("--dataset-root", default=os.environ.get("RED_AI_HUNYUAN_DATASET", ""))
-    parser.add_argument("--repo-root", default=os.environ.get(
-        "RED_AI_HUNYUAN_REPO", "/kaggle/working/REDAI1/third_party/Hunyuan3D-2.1"
-    ))
+    parser.add_argument("--repo-root", default=os.environ.get("RED_AI_HUNYUAN_REPO", ""))
     parser.add_argument("--subfolder", default="hunyuan3d-dit-v2-1")
     parser.add_argument("--steps", type=int, default=25)
     parser.add_argument("--octree-resolution", type=int, default=256)
@@ -39,7 +37,15 @@ def main() -> int:
             dataset_root = ConfigManager().dataset_paths()["dataset_root"]
         except Exception as exc:
             print(f"Could not auto-resolve the Hunyuan dataset path: {exc}")
-    repo_root = Path(args.repo_root).expanduser()
+    if args.repo_root:
+        repo_root = Path(args.repo_root).expanduser()
+    else:
+        try:
+            from config import ConfigManager
+            repo_root = ConfigManager().dataset_paths()["hunyuan_repo"]
+        except Exception as exc:
+            print(f"Could not auto-resolve the Hunyuan source path: {exc}")
+            return 7
     checkpoint_name = "model.fp16.ckpt"
     config_name = "config.yaml"
 
