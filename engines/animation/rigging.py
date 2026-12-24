@@ -60,10 +60,10 @@ RIG_PRESETS = {
             {"name": "toe_r", "parent": "foot_r", "pos": [0, 0.15, 0], "rot": [0, 0, 0, 1], "scale": [1, 1, 1]},
         ],
         ik_chains=[
-            {"name": "arm_l", "root": "clavicle_l", "mid": "upperarm_l", "tip": "hand_l", "pole": "elbow_l"},
-            {"name": "arm_r", "root": "clavicle_r", "mid": "upperarm_r", "tip": "hand_r", "pole": "elbow_r"},
-            {"name": "leg_l", "root": "thigh_l", "mid": "calf_l", "tip": "foot_l", "pole": "knee_l"},
-            {"name": "leg_r", "root": "thigh_r", "mid": "calf_r", "tip": "foot_r", "pole": "knee_r"},
+            {"name": "arm_l", "root": "upperarm_l", "mid": "lowerarm_l", "tip": "hand_l"},
+            {"name": "arm_r", "root": "upperarm_r", "mid": "lowerarm_r", "tip": "hand_r"},
+            {"name": "leg_l", "root": "thigh_l", "mid": "calf_l", "tip": "foot_l"},
+            {"name": "leg_r", "root": "thigh_r", "mid": "calf_r", "tip": "foot_r"},
         ],
         skinning_groups={
             "spine": ["spine_01", "spine_02", "spine_03"],
@@ -107,10 +107,10 @@ RIG_PRESETS = {
             {"name": "tail_03", "parent": "tail_02", "pos": [0, -0.15, 0], "rot": [0, 0, 0, 1], "scale": [1, 1, 1]},
         ],
         ik_chains=[
-            {"name": "front_leg_l", "root": "shoulder_fl", "mid": "upperarm_fl", "tip": "paw_fl", "pole": "elbow_fl"},
-            {"name": "front_leg_r", "root": "shoulder_fr", "mid": "upperarm_fr", "tip": "paw_fr", "pole": "elbow_fr"},
-            {"name": "hind_leg_l", "root": "hip_bl", "mid": "thigh_bl", "tip": "paw_bl", "pole": "knee_bl"},
-            {"name": "hind_leg_r", "root": "hip_br", "mid": "thigh_br", "tip": "paw_br", "pole": "knee_br"},
+            {"name": "front_leg_l", "root": "upperarm_fl", "mid": "lowerarm_fl", "tip": "paw_fl"},
+            {"name": "front_leg_r", "root": "upperarm_fr", "mid": "lowerarm_fr", "tip": "paw_fr"},
+            {"name": "hind_leg_l", "root": "thigh_bl", "mid": "calf_bl", "tip": "paw_bl"},
+            {"name": "hind_leg_r", "root": "thigh_br", "mid": "calf_br", "tip": "paw_br"},
         ],
         skinning_groups={}
     ),
@@ -185,10 +185,10 @@ class RiggingEngine:
         # Store IK chain info in bone metadata
         for ik_chain in preset.ik_chains:
             for bone in skeleton.bones:
-                if bone["name"] in [ik_chain["root"], ik_chain["mid"], ik_chain["tip"]]:
-                    if "ik_chains" not in bone:
-                        bone["ik_chains"] = []
-                    bone["ik_chains"].append(ik_chain)
+                # Store each chain once on its end-effector bone; otherwise the
+                # Blender operation builder would emit duplicate constraints.
+                if bone["name"] == ik_chain["tip"]:
+                    bone.setdefault("ik_chains", []).append(ik_chain)
 
         log.info(f"Auto-rigged mesh with {preset_name} ({len(bones)} bones)")
         return skeleton
@@ -328,6 +328,7 @@ class RiggingEngine:
                               armature_name: str = "Armature") -> Dict[str, Any]:
         """Generate Blender operations to create the rig."""
         ops = []
+        valid_bones = {bone["name"] for bone in skeleton.bones}
 
         # Create armature
         ops.append({
@@ -356,7 +357,7 @@ class RiggingEngine:
                         "params": {
                             "bone": ik["tip"],
                             "target": ik["root"],
-                            "pole_target": ik.get("pole"),
+                            "pole_target": ik.get("pole") if ik.get("pole") in valid_bones else None,
                             "chain_length": 2,
                         }
                     })
