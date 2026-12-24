@@ -28,3 +28,20 @@ Run after bootstrap:
 ```bash
 python scripts/kaggle_shape_smoke_test.py --image /kaggle/working/input.png
 ```
+
+
+## Integrated terrain, rigging, and animation build
+
+The build now also contains the following CPU-side subsystems and Studio/API entry points:
+
+- Terrain generation now uses a consistent Z-up coordinate system for Blender and Unreal, world-scale slope calculations, five normalized biome channels, boundary-preserving LODs, upward-facing collision meshes, seeded vegetation placement, and a bounded meshlet fallback.
+- Terrain exports include height/normal/colormap/splat maps, deterministic per-biome albedo/normal/roughness/metallic/AO maps, a material manifest, collision meshes, and instance manifests.
+- Animation evaluation now validates skeletons/tracks, blends against bind poses, handles additive layers, and safely advances playback when no clip is active.
+- Animation preview now loads clips into an evaluation layer; rigging emits valid IK chains and compressed skinning-weight bundles.
+- Animation baking and retargeting now use four-component quaternion interpolation and preserve clip duration when resampling.
+- Added core workflows for CPU rig-data generation and procedural locomotion clips, plus REST endpoints and Studio controls. These produce saved data and Blender execution plans; they do **not** claim to have created a live skinned/animated GLB without Blender execution.
+- Added CPU regression suites for terrain, animation, rigging, and artifact generation under `.github/workflows/terrain-cpu-tests.yml`.
+
+## Verification boundary for the integrated subsystems
+
+The new code and regression tests are committed, but they have **not yet been executed** in the user's Kaggle or local environment. The GitHub Actions workflow is configured to run the CPU regression suites on relevant pushes and pull requests; its result must be checked before treating those suites as passed. Hunyuan GPU inference, Blender bridge execution, and Unreal Editor import remain separate runtime verification gates.
