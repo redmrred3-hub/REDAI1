@@ -504,6 +504,59 @@ def build_gradio_interface():
         except Exception as exc:
             raise gr.Error(f"{type(exc).__name__}: {exc}")
 
+    def _run_auto_rig(mesh_file, preset_name: str, method: str, max_influences: int):
+        target = _resolve_file(mesh_file) or core.understanding.context.active_mesh_path
+        if not target:
+            raise gr.Error("Generate or select a mesh first.")
+        try:
+            result = core.rig_mesh(
+                mesh_path=target,
+                preset_name=preset_name,
+                skinning_method=method,
+                max_influences=int(max_influences),
+            )
+            card = _render_result_card(
+                "Rig Data Created",
+                [
+                    ("Rig preset", result["preset"]),
+                    ("Bones", result["bundle"]["bone_count"]),
+                    ("Vertices", result["bundle"]["vertex_count"]),
+                    ("Weights", Path(result["bundle"]["weights_path"]).name),
+                ],
+                note="This creates a CPU skeleton/weight bundle and a Blender execution plan. It does not modify the source mesh or run Blender.",
+            )
+            return result["bundle"]["manifest_path"], card, json.dumps(result, indent=2)
+        except Exception as exc:
+            raise gr.Error(f"{type(exc).__name__}: {exc}")
+
+    def _run_animation_generation(mesh_file, preset_name: str, motion_type: str,
+                                  speed: float, method: str, max_influences: int):
+        target = _resolve_file(mesh_file) or core.understanding.context.active_mesh_path
+        if not target:
+            raise gr.Error("Generate or select a mesh first.")
+        try:
+            result = core.generate_animation(
+                mesh_path=target,
+                preset_name=preset_name,
+                motion_type=motion_type,
+                speed=float(speed),
+                skinning_method=method,
+                max_influences=int(max_influences),
+            )
+            card = _render_result_card(
+                "Procedural Animation Data Created",
+                [
+                    ("Motion", result["motion_type"]),
+                    ("Duration", f"{result['duration_seconds']:.2f}s"),
+                    ("FPS / Frames", f"{result['fps']} / {result['frames']}"),
+                    ("Rig preset", result["preset"]),
+                ],
+                note="The clip, preview data, rig bundle, and Blender execution plan are saved. A skinned animated GLB requires the Blender execution stage.",
+            )
+            return result["animation_clip"], result["blender_plan"], card, json.dumps(result, indent=2)
+        except Exception as exc:
+            raise gr.Error(f"{type(exc).__name__}: {exc}")
+
     def _unreal_prep(mesh_file, name: str, cm_scale: bool):
         target = _resolve_file(mesh_file) or core.understanding.context.active_mesh_path
         if not target:
@@ -951,7 +1004,7 @@ def build_gradio_interface():
                 o_run.click(_run_optimization, [o_mesh, o_faces], [o_file, o_card, o_report])
 
             with gr.Tab("Animation & Rigging", id="animation"):
-                gr.Markdown("Animation presets and rig templates are available in RED AI. Actual armature creation, automatic weights, animation baking, and animated export run through the connected Blender bridge.")
+                gr.Markdown("Generate a CPU rig template, normalized skinning weights, procedural animation clips, and a Blender execution plan. The source mesh is not modified until the Blender plan is explicitly executed.")
                 try:
                     animation_catalog = {
                         "rig_presets": core.rigging.list_presets(),
@@ -960,13 +1013,44 @@ def build_gradio_interface():
                 except Exception as exc:
                     animation_catalog = {"status": f"Catalog unavailable: {exc}"}
                 gr.JSON(value=animation_catalog, label="Rig and Animation Catalog")
+                a_mesh = _file_box("Mesh for Rigging / Animation")
+                with gr.Row():
+                    a_preset = gr.Dropdown(["biped_simple", "quadruped", "mechanical"], value="biped_simple", label="Rig preset")
+                    a_method = gr.Dropdown(["heat_diffusion", "distance", "voxel"], value="heat_diffusion", label="Skinning method")
+                    a_influences = gr.Slider(1, 8, value=4, step=1, label="Maximum bone influences")
+                a_rig_run = gr.Button("Generate Rig & Skinning Data", variant="primary")
+                a_rig_file = _file_box("Rig Bundle Manifest", interactive=False)
+                a_rig_card = gr.HTML()
+                with gr.Accordion("Rigging Report", open=False):
+                    a_rig_report = gr.Code(label="Rigging JSON", language="json")
+                a_rig_run.click(
+                    _run_auto_rig,
+                    [a_mesh, a_preset, a_method, a_influences],
+                    [a_rig_file, a_rig_card, a_rig_report],
+                )
+                gr.Markdown("**Procedural animation**")
+                with gr.Row():
+                    a_motion = gr.Dropdown(["walk", "run", "sprint", "sneak", "limp"], value="walk", label="Motion")
+                    a_speed = gr.Slider(0.25, 4.0, value=1.0, step=0.25, label="Motion speed")
+                    a_anim_run = gr.Button("Generate Animation Clip", variant="primary")
+                a_clip_file = _file_box("Animation Clip Manifest", interactive=False)
+                a_plan_file = _file_box("Blender Execution Plan", interactive=False)
+                a_anim_card = gr.HTML()
+                with gr.Accordion("Animation Report", open=False):
+                    a_anim_report = gr.Code(label="Animation JSON", language="json")
+                a_anim_run.click(
+                    _run_animation_generation,
+                    [a_mesh, a_preset, a_motion, a_speed, a_method, a_influences],
+                    [a_clip_file, a_plan_file, a_anim_card, a_anim_report],
+                )
+                gr.Markdown("**Natural-language Blender plan (optional)**")
                 a_prompt = gr.Textbox(label="Animation or rigging instruction", lines=2, value="Create a biped armature, apply automatic weights, add a walk cycle, and prepare animation for export.")
                 a_live = gr.Checkbox(value=False, label="Execute through connected Blender bridge")
                 a_confirm = gr.Checkbox(value=False, label="Confirm destructive operations (only required for destructive scene edits)")
-                a_run = gr.Button("Build Animation Plan", variant="primary")
+                a_run = gr.Button("Build Blender Plan", variant="secondary")
                 a_card = gr.HTML()
-                a_bundle = _file_box("Animation Instruction Bundle", interactive=False)
-                a_report = gr.Code(label="Animation Plan JSON", language="json")
+                a_bundle = _file_box("Blender Instruction Bundle", interactive=False)
+                a_report = gr.Code(label="Blender Plan JSON", language="json")
                 a_run.click(_blender_run, [a_prompt, a_live, a_confirm], [a_card, a_bundle, a_report])
 
             with gr.Tab("GPU Monitor"):
