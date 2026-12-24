@@ -261,26 +261,37 @@ class TerrainMesher:
     def quantize_mesh(self, vertices: np.ndarray, indices: np.ndarray,
                       pos_bits: int = 14, normal_bits: int = 10,
                       texcoord_bits: int = 12) -> Dict[str, Any]:
-        """Quantize mesh attributes for compression."""
-        try:
-            import meshoptimizer as mo
-        except ImportError:
-            log.warning("meshoptimizer not available for quantization")
-            return {"vertices": vertices, "indices": indices}
+        """Uniformly quantize positions while preserving the mesh's world bounds."""
+        vertices = np.asarray(vertices, dtype=np.float32)
+        indices = np.asarray(indices, dtype=np.uint32)
+        bits = int(pos_bits)
+        if vertices.ndim != 2 or vertices.shape[1] != 3 or len(vertices) == 0:
+            raise ValidationError("Position quantization expects a non-empty (N, 3) vertex array.", code="INVALID_QUANTIZE_INPUT")
+        if not np.isfinite(vertices).all():
+            raise ValidationError("Position quantization requires finite vertices.", code="INVALID_QUANTIZE_INPUT")
+        if bits < 8 or bits > 24:
+            raise ValidationError("Position quantization bits must be between 8 and 24.", code="INVALID_QUANTIZE_BITS")
 
-        # Quantize positions
-        quantized_vertices = mo.quantize_vertices(
-            vertices, indices, pos_bits, normal_bits, texcoord_bits
-        )
-
+        lower = vertices.min(axis=0)
+        upper = vertices.max(axis=0)
+        extent = upper - lower
+        levels = float((1 << bits) - 1)
+        safe_extent = np.where(extent > 1e-12, extent, 1.0)
+        encoded = np.rint((vertices - lower) / safe_extent * levels)
+        quantized = (encoded / levels * safe_extent + lower).astype(np.float32)
         return {
-            "vertices": quantized_vertices,
+            "vertices": quantized,
             "indices": indices,
             "quantization": {
-                "pos_bits": pos_bits,
-                "normal_bits": normal_bits,
-                "texcoord_bits": texcoord_bits,
-            }
+                "method": "uniform_position_quantization",
+                "pos_bits": bits,
+                "normal_bits_requested": int(normal_bits),
+                "texcoord_bits_requested": int(texcoord_bits),
+                "normal_and_uv_quantization": "not_applicable_without_those_attributes",
+                "bounds_min": lower.astype(float).tolist(),
+                "bounds_max": upper.astype(float).tolist(),
+                "applied": True,
+            },
         }
 
     def export_meshes(self, terrain_data: Any, output_dir: Path) -> List[str]:
