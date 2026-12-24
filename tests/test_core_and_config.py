@@ -4,6 +4,8 @@ from unittest.mock import MagicMock
 
 import pytest
 
+from config import ConfigManager
+
 from core.exceptions import GPUConstraintError, SecurityError
 from core.hardware import HardwareMonitor
 from core.model_manager import ModelManager
@@ -87,3 +89,16 @@ def test_file_manager_blocks_path_traversal(isolated_core, tmp_path: Path):
     outside = tmp_path.parent / "outside_secret.txt"
     with pytest.raises(SecurityError):
         isolated_core.files.ensure_safe_path(outside)
+
+
+def test_kaggle_workspace_is_separate_from_git_checkout(tmp_path: Path, monkeypatch):
+    import config as config_module
+
+    checkout = tmp_path / "REDAI1"
+    monkeypatch.setattr(config_module, "REPO_ROOT", checkout)
+    monkeypatch.setattr(config_module, "detect_environment", lambda: "kaggle")
+
+    cfg = ConfigManager(overrides={"app": {"environment": "auto"}})
+    assert cfg.path("workspace") == Path("/kaggle/working/RED_AI_CORE")
+    assert cfg.path("repo_root") == checkout
+    assert cfg.path("third_party_dir") == Path("/kaggle/working/RED_AI_CORE/third_party")
