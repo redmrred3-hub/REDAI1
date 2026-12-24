@@ -5,6 +5,8 @@ import trimesh
 
 
 def test_full_red_ai_pipeline_end_to_end(isolated_core):
+    # Exercise every stage with compact maps to keep CPU CI bounded.
+    isolated_core.config.set("texture.default_texture_resolution", 128)
     # 1. User enters natural language request -> Stage 2 Understanding + Stage 3 Text-to-3D fallback
     cmd_res = isolated_core.execute_command(
         prompt="Generate a realistic abandoned building 4m x 4m x 3m",
