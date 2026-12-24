@@ -137,7 +137,8 @@ class TerrainMesher:
             return self._fallback_meshlets(vertices, indices, max_vertices, max_triangles)
 
         # Use meshoptimizer to build meshlets
-        meshlets = mo.build_meshlets(vertices, indices, max_vertices, max_triangles, cone_weight)
+        flat_indices = np.asarray(indices, dtype=np.uint32).reshape(-1)
+        meshlets = mo.build_meshlets(vertices, flat_indices, max_vertices, max_triangles, cone_weight)
 
         # Extract meshlet data
         meshlet_vertices = []
@@ -165,69 +166,80 @@ class TerrainMesher:
 
     def _fallback_meshlets(self, vertices: np.ndarray, indices: np.ndarray,
                            max_vertices: int, max_triangles: int) -> Dict[str, Any]:
-        """Simple spatial partitioning fallback for meshlet generation."""
-        # Group triangles by spatial proximity (simple grid-based)
-        tri_centers = []
-        for i in range(0, len(indices), 3):
-            tri = indices[i:i+3]
-            center = vertices[tri].mean(axis=0)
-            tri_centers.append(center)
+        """Linear-time meshlet partitioner used when meshoptimizer is unavailable."""
+        faces = np.asarray(indices, dtype=np.int64).reshape(-1, 3)
+        max_vertices = max(3, min(255, int(max_vertices)))
+        max_triangles = max(1, int(max_triangles))
+        meshlet_vertices: List[np.ndarray] = []
+        meshlet_triangles: List[np.ndarray] = []
+        meshlet_bounds: List[Dict[str, Any]] = []
 
-        tri_centers = np.array(tri_centers)
+        current_vertices: List[int] = []
+        current_lookup: Dict[int, int] = {}
+        current_triangles: List[List[int]] = []
 
-        # Simple grid clustering
-        bounds_min = tri_centers.min(axis=0)
-        bounds_max = tri_centers.max(axis=0)
-        grid_size = np.maximum(bounds_max - bounds_min, 1e-6)
+        def flush() -> None:
+            nonlocal current_vertices, current_lookup, current_triangles
+            if not current_triangles:
+                return
+            vertex_ids = np.asarray(current_vertices, dtype=np.uint32)
+            local_triangles = np.asarray(current_triangles, dtype=np.uint8)
+            points = np.asarray(vertices, dtype=np.float32)[vertex_ids]
+            center = points.mean(axis=0)
+            radius = float(np.linalg.norm(points - center, axis=1).max())
+            tri_points = points[local_triangles.astype(np.int64)]
+            face_normals = np.cross(
+                tri_points[:, 1] - tri_points[:, 0],
+                tri_points[:, 2] - tri_points[:, 0],
+            )
+            lengths = np.linalg.norm(face_normals, axis=1, keepdims=True)
+            face_normals = face_normals / np.maximum(lengths, 1e-8)
+            cone_axis = face_normals.mean(axis=0)
+            axis_len = float(np.linalg.norm(cone_axis))
+            if axis_len > 1e-8:
+                cone_axis = cone_axis / axis_len
+                cone_cutoff = float(np.min(face_normals @ cone_axis))
+            else:
+                cone_axis = np.zeros(3, dtype=np.float32)
+                cone_cutoff = -1.0
+            meshlet_vertices.append(vertex_ids)
+            meshlet_triangles.append(local_triangles.reshape(-1))
+            meshlet_bounds.append({
+                "center": center.astype(float).tolist(),
+                "radius": radius,
+                "cone_apex": center.astype(float).tolist(),
+                "cone_axis": np.asarray(cone_axis, dtype=float).tolist(),
+                "cone_cutoff": cone_cutoff,
+            })
+            current_vertices = []
+            current_lookup = {}
+            current_triangles = []
 
-        # Create clusters
-        clusters = []
-        used = np.zeros(len(indices) // 3, dtype=bool)
-
-        for i in range(len(indices) // 3):
-            if used[i]:
-                continue
-
-            cluster_tris = [i]
-            used[i] = True
-            cluster_verts = set(indices[i*3:(i+1)*3])
-
-            # Grow cluster
-            for j in range(i+1, len(indices)//3):
-                if used[j]:
-                    continue
-                if len(cluster_tris) >= max_triangles:
-                    break
-                tri_verts = set(indices[j*3:(j+1)*3])
-                if len(cluster_verts | tri_verts) <= max_vertices:
-                    cluster_tris.append(j)
-                    used[j] = True
-                    cluster_verts |= tri_verts
-
-            if cluster_tris:
-                clusters.append({
-                    "triangles": cluster_tris,
-                    "vertices": list(cluster_verts),
-                })
-
-        # Build meshlet arrays
-        meshlet_vertices = []
-        meshlet_triangles = []
-
-        for cluster in clusters:
-            vert_map = {v: idx for idx, v in enumerate(cluster["vertices"])}
-            mv = vertices[cluster["vertices"]]
-            mt = np.array([[vert_map[indices[t*3+k]] for k in range(3)] for t in cluster["triangles"]], dtype=np.uint8)
-
-            meshlet_vertices.append(cluster["vertices"])
-            meshlet_triangles.append(mt.flatten())
+        for face in faces:
+            needed = [int(vertex_id) for vertex_id in face if int(vertex_id) not in current_lookup]
+            if current_triangles and (
+                len(current_triangles) >= max_triangles
+                or len(current_vertices) + len(needed) > max_vertices
+            ):
+                flush()
+                needed = [int(vertex_id) for vertex_id in face]
+            local_face = []
+            for vertex_id in face:
+                vertex_id = int(vertex_id)
+                if vertex_id not in current_lookup:
+                    current_lookup[vertex_id] = len(current_vertices)
+                    current_vertices.append(vertex_id)
+                local_face.append(current_lookup[vertex_id])
+            current_triangles.append(local_face)
+        flush()
 
         return {
-            "meshlet_vertices": np.array(meshlet_vertices, dtype=object),
-            "meshlet_triangles": np.array(meshlet_triangles, dtype=object),
-            "meshlet_bounds": [],
-            "vertex_count": len(vertices),
-            "triangle_count": len(indices) // 3,
+            "meshlet_vertices": meshlet_vertices,
+            "meshlet_triangles": meshlet_triangles,
+            "meshlet_bounds": meshlet_bounds,
+            "vertex_count": int(len(vertices)),
+            "triangle_count": int(len(faces)),
+            "meshlet_count": len(meshlet_vertices),
         }
 
     def optimize_mesh(self, vertices: np.ndarray, indices: np.ndarray) -> Tuple[np.ndarray, np.ndarray]:
@@ -239,15 +251,11 @@ class TerrainMesher:
             return vertices, indices
 
         # Vertex cache optimization
-        indices = mo.optimize_vertex_cache(indices, vertices.shape[0])
-
-        # Overdraw optimization
-        indices = mo.optimize_overdraw(indices, vertices, threshold=1.05)
-
-        # Vertex fetch optimization
-        vertices, indices = mo.optimize_vertex_fetch(vertices, indices)
-
-        return vertices, indices
+        flat_indices = np.asarray(indices, dtype=np.uint32).reshape(-1)
+        flat_indices = mo.optimize_vertex_cache(flat_indices, vertices.shape[0])
+        flat_indices = mo.optimize_overdraw(flat_indices, vertices, threshold=1.05)
+        vertices, flat_indices = mo.optimize_vertex_fetch(vertices, flat_indices)
+        return vertices, np.asarray(flat_indices, dtype=np.uint32).reshape(-1, 3)
 
     def quantize_mesh(self, vertices: np.ndarray, indices: np.ndarray,
                       pos_bits: int = 14, normal_bits: int = 10,
