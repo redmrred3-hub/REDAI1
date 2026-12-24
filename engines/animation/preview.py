@@ -173,12 +173,24 @@ class AnimationPreview:
         """Set a keyframe for a bone at a specific frame."""
         if not self.active_clip:
             return
+        if frame < 0 or frame >= self.active_clip.num_frames():
+            raise ValueError("Keyframe index is outside the active clip.")
+        if len(position) != 3 or len(rotation) != 4:
+            raise ValueError("A keyframe requires a 3D position and XYZW quaternion.")
+        pos = np.asarray(position, dtype=np.float32)
+        rot = np.asarray(rotation, dtype=np.float32)
+        if not np.isfinite(pos).all() or not np.isfinite(rot).all():
+            raise ValueError("Keyframe transforms must contain finite values.")
+        rot_norm = float(np.linalg.norm(rot))
+        if rot_norm <= 1e-8:
+            raise ValueError("Keyframe quaternion cannot be zero.")
+        rot = rot / rot_norm
 
         if bone_name not in self.active_clip.tracks:
-            # Initialize track
-            self.active_clip.tracks[bone_name] = np.zeros((self.active_clip.num_frames(), 7), dtype=np.float32)
-
-        self.active_clip.tracks[bone_name][frame] = np.array(position + rotation, dtype=np.float32)
+            track = np.zeros((self.active_clip.num_frames(), 7), dtype=np.float32)
+            track[:, 6] = 1.0
+            self.active_clip.tracks[bone_name] = track
+        self.active_clip.tracks[bone_name][frame] = np.concatenate((pos, rot))
 
         # Update keyframe list
         if bone_name not in self.timeline.keyframes:
@@ -201,7 +213,7 @@ class AnimationPreview:
             return
 
         for bone_name, track in self.active_clip.tracks.items():
-            if source_frame < len(track) and target_frame < len(track):
+            if 0 <= source_frame < len(track) and 0 <= target_frame < len(track):
                 track[target_frame] = track[source_frame].copy()
                 # Update keyframes
                 if bone_name not in self.timeline.keyframes:
@@ -220,7 +232,7 @@ class AnimationPreview:
                 left_track = self.active_clip.tracks[left_bone]
                 right_track = self.active_clip.tracks[right_bone]
 
-                if frame < len(left_track) and frame < len(right_track):
+                if 0 <= frame < len(left_track) and frame < len(right_track):
                     # Mirror position (negate X)
                     pos = left_track[frame, :3].copy()
                     pos[0] = -pos[0]
@@ -248,7 +260,9 @@ class AnimationPreview:
             "layers": self.get_layers(),
             "keyframes": self.timeline.keyframes,
         }
-        output_path.write_text(json.dumps(data, indent=2))
+        output_path = Path(output_path)
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+        output_path.write_text(json.dumps(data, indent=2), encoding="utf-8")
         return data
 
     def import_preview_data(self, data: Dict[str, Any]):
