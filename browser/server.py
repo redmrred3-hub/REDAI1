@@ -62,6 +62,34 @@ class GeometryRequest(BaseModel):
     generate_uvs: bool = True
 
 
+class OptimizationRequest(BaseModel):
+    mesh_path: str
+    target_faces: Optional[int] = None
+    output_path: Optional[str] = None
+    async_mode: bool = False
+
+
+class TerrainRequest(BaseModel):
+    prompt: str = ""
+    config: Dict[str, Any] = Field(default_factory=dict)
+    output_dir: Optional[str] = None
+    async_mode: bool = False
+
+
+class AssetPipelineRequest(BaseModel):
+    prompt: str = ""
+    image_path: Optional[str] = None
+    mesh_path: Optional[str] = None
+    allow_procedural_fallback: bool = True
+    apply_material: bool = True
+    optimize_mesh: bool = True
+    target_faces: Optional[int] = None
+    prepare_unreal: bool = True
+    texture_resolution: int = 512
+    steps: int = 25
+    async_mode: bool = False
+
+
 class MaterialRequest(BaseModel):
     mesh_path: str
     prompt: str = ""
@@ -319,6 +347,65 @@ def create_app(core_instance=None, mount_gradio: bool = False) -> FastAPI:
         except (RedAIError, FileNotFoundError) as exc:
             raise HTTPException(status_code=400, detail=str(exc))
 
+    @app.post("/api/optimization/process")
+    def api_optimization_process(req: OptimizationRequest):
+        def _run():
+            return core.optimize_mesh(
+                mesh_path=req.mesh_path,
+                target_faces=req.target_faces,
+                output_path=req.output_path,
+            )
+        try:
+            if req.async_mode:
+                rec = core.tasks.submit("optimization", f"Optimize: {Path(req.mesh_path).name}", _run)
+                return {"queued": True, "task": rec.to_dict()}
+            return _run()
+        except (RedAIError, FileNotFoundError, ValueError) as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
+
+    @app.post("/api/terrain/generate")
+    def api_terrain_generate(req: TerrainRequest):
+        def _run():
+            return core.generate_terrain(prompt=req.prompt, config=req.config, output_dir=req.output_dir)
+        try:
+            if req.async_mode:
+                rec = core.tasks.submit("terrain_generation", "Generate terrain", _run)
+                return {"queued": True, "task": rec.to_dict()}
+            return _run()
+        except (RedAIError, ValueError) as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
+
+    @app.get("/api/animation/catalog")
+    def api_animation_catalog():
+        return {
+            "rig_presets": core.rigging.list_presets(),
+            "animation_presets": core.procedural_animation.library.list_animations(),
+            "execution": "Live armature creation, rigging, and animation baking are delegated to the Blender bridge.",
+        }
+
+    @app.post("/api/pipeline/run")
+    def api_pipeline_run(req: AssetPipelineRequest):
+        def _run():
+            return core.run_asset_pipeline(
+                prompt=req.prompt,
+                image_path=req.image_path,
+                mesh_path=req.mesh_path,
+                allow_procedural_fallback=req.allow_procedural_fallback,
+                apply_material=req.apply_material,
+                optimize_mesh=req.optimize_mesh,
+                target_faces=req.target_faces,
+                prepare_unreal=req.prepare_unreal,
+                texture_resolution=req.texture_resolution,
+                steps=req.steps,
+            )
+        try:
+            if req.async_mode:
+                rec = core.tasks.submit("asset_pipeline", "Complete RED AI asset pipeline", _run)
+                return {"queued": True, "task": rec.to_dict()}
+            return _run()
+        except (RedAIError, FileNotFoundError, ValueError) as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
+
     @app.get("/api/materials/presets")
     def api_material_presets():
         return {"presets": core.texture.list_presets(), "hunyuan_paint": core.texture.hunyuan_paint_status()}
@@ -327,13 +414,12 @@ def create_app(core_instance=None, mount_gradio: bool = False) -> FastAPI:
     def api_materials_apply(req: MaterialRequest):
         def _exec_material(task_id: Optional[str] = None):
             if req.use_blender_cycles:
-                return core.texture.bake_maps(
+                return core.texture.bake_textures(
                     mesh_path=req.mesh_path,
                     resolution=req.resolution,
                     preset=req.preset,
                     prompt=req.prompt,
-                    use_blender_cycles=True,
-                    bake_types=req.bake_types,
+                    use_blender_bridge=True,
                 )
             return core.texture.apply_material(
                 mesh_path=req.mesh_path,
