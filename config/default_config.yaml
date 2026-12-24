@@ -87,7 +87,7 @@ image_to_3d:
   default_steps: 25
   default_guidance: 5.0
   default_octree_resolution: 256
-  default_num_chunks: 12000
+  default_num_chunks: 8000
   default_seed: 1234
   enable_background_removal: true
   unload_to_cpu_after_inference: true
