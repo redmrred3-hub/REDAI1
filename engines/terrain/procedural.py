@@ -87,7 +87,7 @@ class ProceduralTerrain:
     def compute_normals(heightmap: np.ndarray) -> np.ndarray:
         data = np.asarray(heightmap, dtype=np.float32)
         gy, gx = np.gradient(data)
-        normals = np.stack((-gx, np.ones_like(data), -gy), axis=-1)
+        normals = np.stack((-gx, -gy, np.ones_like(data)), axis=-1)
         lengths = np.linalg.norm(normals, axis=-1, keepdims=True)
         return (normals / np.maximum(lengths, 1e-8)).astype(np.float32)
 
