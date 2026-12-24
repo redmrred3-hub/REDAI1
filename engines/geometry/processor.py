@@ -404,7 +404,9 @@ class MeshProcessingEngine:
             repair_normals=bool(self.core.config.get("geometry.repair_normals", True)),
         )
 
-        max_faces = int(target_faces or self.core.config.get("geometry.target_max_faces", 100000))
+        max_faces = int(self.core.config.get("geometry.target_max_faces", 100000) if target_faces is None else target_faces)
+        if optimize and max_faces < 4:
+            raise ValidationError("target_faces must be at least 4.", code="INVALID_TARGET_FACES")
         if optimize and len(processed.faces) > max_faces:
             processed = self.optimize(processed, max_faces)
 
