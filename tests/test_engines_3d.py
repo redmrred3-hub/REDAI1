@@ -280,12 +280,12 @@ def test_chamfered_spaceship_and_cpu_geometry_ao_curvature_baking(isolated_core)
     # End-to-end CPU bake_maps produces baked PBR texture set + valid GLB
     src_glb = isolated_core.config.path("output_dir") / "ship_src.glb"
     ship.export(str(src_glb))
-    bake_res = isolated_core.texture.bake_maps(
+    bake_res = isolated_core.texture.bake_textures(
         mesh_path=src_glb,
         resolution=256,
         preset="titanium_scifi",
         prompt="red scratched titanium starfighter",
-        use_blender_cycles=False,
+        use_blender_bridge=False,
     )
     assert bake_res["baked_ao_curvature"] is True
     assert Path(bake_res["glb_path"]).is_file()
