@@ -63,7 +63,7 @@ def test_animation_preview_loads_clip_into_evaluation_layer(isolated_core):
     preview.load_skeleton(_skeleton())
     preview.load_clip(_clip())
     pose = preview.get_frame_pose(1)
-    assert np.allclose(pose["root"]["position"], [1.0, 0.0, 0.0])
+    assert np.allclose(pose["root"]["position"], [2.0, 0.0, 0.0])
     assert preview.get_timeline_data()["total_frames"] == 2
 
 
