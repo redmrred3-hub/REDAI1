@@ -258,9 +258,9 @@ class RiggingEngine:
 
         # Keep only top N influences per vertex
         if max_influences < num_bones:
-            for v in range(num_vertices):
-                top_indices = np.argsort(weights[v])[::-1][max_influences:]
-                weights[v, top_indices] = 0.0
+            remove_count = num_bones - max_influences
+            remove_indices = np.argpartition(weights, remove_count - 1, axis=1)[:, :remove_count]
+            np.put_along_axis(weights, remove_indices, 0.0, axis=1)
 
         return weights
 
@@ -280,9 +280,9 @@ class RiggingEngine:
             weights[:, i] = np.exp(-(dists ** 2) / (2 * sigma ** 2 + 1e-6))
 
         if max_influences < num_bones:
-            for v in range(num_vertices):
-                top_indices = np.argsort(weights[v])[::-1][max_influences:]
-                weights[v, top_indices] = 0.0
+            remove_count = num_bones - max_influences
+            remove_indices = np.argpartition(weights, remove_count - 1, axis=1)[:, :remove_count]
+            np.put_along_axis(weights, remove_indices, 0.0, axis=1)
 
         return weights
 
@@ -318,9 +318,9 @@ class RiggingEngine:
             weights[indices, i] = heat
 
         if max_influences < num_bones:
-            for v in range(num_vertices):
-                top_indices = np.argsort(weights[v])[::-1][max_influences:]
-                weights[v, top_indices] = 0.0
+            remove_count = num_bones - max_influences
+            remove_indices = np.argpartition(weights, remove_count - 1, axis=1)[:, :remove_count]
+            np.put_along_axis(weights, remove_indices, 0.0, axis=1)
 
         return weights
 
