@@ -2,6 +2,9 @@
 from __future__ import annotations
 
 import logging
+import hashlib
+import time
+from types import SimpleNamespace
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
@@ -14,6 +17,8 @@ from engines.terrain.texturing import TerrainTexturing
 from engines.terrain.instancing import TerrainInstancing
 from engines.terrain.collision import TerrainCollision
 from engines.terrain.procedural import ProceduralTerrain
+from engines.terrain.instancing import InstancingConfig
+from engines.terrain.collision import CollisionConfig
 
 log = logging.getLogger("red_ai.terrain")
 
@@ -51,6 +56,7 @@ class TerrainConfig:
 
     # Collision
     collision_simplification: float = 0.1
+    metadata: Dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass
@@ -88,35 +94,46 @@ class TerrainEngine:
         if prompt:
             config = self._apply_prompt_to_config(config, prompt)
 
+        started = time.perf_counter()
         log.info(f"Generating terrain: {config.size[0]}x{config.size[1]}, seed={config.seed}")
 
-        # 1. Generate heightmap
-        heightmap = self.procedural.generate_heightmap(config)
+        if len(config.size) != 2 or min(int(v) for v in config.size) < 8:
+            raise ValidationError("Terrain size must contain two dimensions of at least 8.", code="INVALID_TERRAIN_SIZE")
+        if config.max_height <= config.min_height:
+            raise ValidationError("Terrain max_height must exceed min_height.", code="INVALID_TERRAIN_RANGE")
 
-        # 2. Apply erosion
+        # 1. Generate deterministic heightmap and apply bounded erosion.
+        heightmap = self.procedural.generate_heightmap(config)
         if config.erosion_iterations > 0:
             heightmap = self.procedural.apply_erosion(heightmap, config)
+        heightmap = np.clip(heightmap, config.min_height, config.max_height).astype(np.float32)
 
-        # 3. Clamp heights
-        heightmap = np.clip(heightmap, config.min_height, config.max_height)
-
-        # 4. Generate normal map
+        # 2. Generate surface data and LOD meshes.
         normalmap = self.procedural.compute_normals(heightmap)
-
-        # 5. Generate splat map (biome-based texturing)
         splatmap = self.procedural.generate_splatmap(heightmap, config)
-
-        # 6. Generate color map
         colormap = self.texturing.generate_colormap(heightmap, splatmap, config)
-
-        # 7. Generate LOD meshes
         mesh_lods = self.mesher.generate_lod_meshes(heightmap, config)
 
-        # 8. Generate instances (grass, rocks, trees)
-        instances = self.instancing.generate_instances(heightmap, splatmap, config)
+        # 3. Build correctly typed subsystem configs (these engines intentionally
+        # have narrower configuration contracts than TerrainConfig).
+        terrain_stub = SimpleNamespace(heightmap=heightmap, config=config)
+        instancing_config = InstancingConfig(
+            grass_density=float(config.grass_density),
+            rock_density=float(config.rock_density),
+            tree_density=float(config.tree_density),
+            height_range=(float(config.min_height), float(config.max_height)),
+            world_size=tuple(config.world_size),
+            seed=int(config.seed),
+        )
+        instances = self.instancing.generate_instances(terrain_stub, splatmap, instancing_config)
 
-        # 9. Generate collision mesh
-        collision_mesh = self.collision.generate_collision_mesh(heightmap, config)
+        collision_config = CollisionConfig(
+            simplification=float(config.collision_simplification),
+            min_height=float(config.min_height),
+            max_height=float(config.max_height),
+            world_size=tuple(config.world_size),
+        )
+        collision_mesh = self.collision.generate_collision_mesh(terrain_stub, collision_config)
 
         # Package terrain data
         terrain_data = TerrainData(
@@ -132,7 +149,7 @@ class TerrainEngine:
                 "seed": config.seed,
                 "size": config.size,
                 "world_size": config.world_size,
-                "generation_time": 0.0,  # TODO: track time
+                "generation_time": round(time.perf_counter() - started, 3),
             }
         )
 
@@ -146,7 +163,7 @@ class TerrainEngine:
 
         # Biome types
         if any(k in lower for k in ["desert", "sand", "arid", "dunes"]):
-            config.seed = hash(prompt) % 10000
+            config.seed = int.from_bytes(hashlib.sha256(prompt.encode("utf-8")).digest()[:4], "big") % 10000
             config.max_height = 50.0
         elif any(k in lower for k in ["mountain", "alpine", "peak", "rocky"]):
             config.seed = hash(prompt) % 10000
