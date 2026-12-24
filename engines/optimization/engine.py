@@ -81,19 +81,47 @@ class MeshOptimizationEngine:
             if target < 4:
                 raise ValidationError("target_faces must be at least 4.", code="INVALID_TARGET_FACES")
             if target < len(mesh.faces):
-                decimator = getattr(mesh, "simplify_quadric_decimation", None)
-                if decimator is None:
-                    decimation["reason"] = "Installed trimesh has no quadric decimator; original topology retained."
-                else:
-                    try:
-                        simplified = decimator(face_count=target)
-                        if simplified is not None and len(simplified.faces) >= 4:
-                            mesh = simplified
-                            decimation["applied"] = True
-                        else:
-                            decimation["reason"] = "Decimator returned an empty or invalid mesh."
-                    except Exception as exc:
-                        decimation["reason"] = f"Quadric decimation unavailable: {type(exc).__name__}: {exc}"
+                decimation_error = None
+                try:
+                    import pymeshlab
+                    mesh_set = pymeshlab.MeshSet()
+                    mesh_set.add_mesh(
+                        pymeshlab.Mesh(
+                            vertex_matrix=np.asarray(mesh.vertices, dtype=np.float64),
+                            face_matrix=np.asarray(mesh.faces, dtype=np.int32),
+                        )
+                    )
+                    mesh_set.apply_filter(
+                        "meshing_decimation_quadric_edge_collapse",
+                        targetfacenum=target,
+                        preserveboundary=True,
+                        preservenormal=True,
+                        preservetopology=True,
+                        autoclean=True,
+                    )
+                    reduced = mesh_set.current_mesh()
+                    if reduced.face_number() >= 4:
+                        mesh = trimesh.Trimesh(
+                            vertices=reduced.vertex_matrix(),
+                            faces=reduced.face_matrix(),
+                            process=False,
+                        )
+                        decimation["applied"] = True
+                except Exception as exc:
+                    decimation_error = f"PyMeshLab decimation unavailable: {type(exc).__name__}: {exc}"
+
+                if not decimation["applied"]:
+                    decimator = getattr(mesh, "simplify_quadric_decimation", None)
+                    if decimator is not None:
+                        try:
+                            simplified = decimator(face_count=target)
+                            if simplified is not None and len(simplified.faces) >= 4:
+                                mesh = simplified
+                                decimation["applied"] = True
+                        except Exception as exc:
+                            decimation_error = f"Trimesh quadric decimation unavailable: {type(exc).__name__}: {exc}"
+                    if not decimation["applied"]:
+                        decimation["reason"] = decimation_error or "No supported quadric decimator is installed; original topology retained."
                 if decimation["reason"]:
                     warnings.append(decimation["reason"])
             else:
