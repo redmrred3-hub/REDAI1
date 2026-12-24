@@ -214,3 +214,15 @@ def test_core_animation_workflow_writes_rig_clip_and_execution_plan(isolated_cor
     assert "animate_object" in actions
     assert "bake_animation" in actions
     assert result["live_blender_executed"] is False
+
+
+def test_non_looping_animation_holds_final_frame(isolated_core):
+    engine = isolated_core.animation
+    engine.register_skeleton(_skeleton())
+    clip_id = engine.register_clip(_clip())
+    engine.create_layer("base", clip_id)
+    engine.set_loop(False)
+    engine.play()
+    pose = engine.update(1.2)
+    assert np.allclose(pose["positions"][0], [2.0, 0.0, 0.0])
+    assert engine.playback_state["playing"] is False
