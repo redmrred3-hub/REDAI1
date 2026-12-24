@@ -70,7 +70,7 @@ def test_image_to_3d_mocked_hunyuan_pipeline_and_oom_recovery(isolated_core, tmp
             raise RuntimeError("CUDA out of memory during high-res octree")
         return [sample_mesh]
 
-    fake_torch = types.SimpleNamespace(Generator=lambda: types.SimpleNamespace(manual_seed=lambda s: f"gen_{s}"))
+    fake_torch = types.SimpleNamespace(Generator=lambda device=None: types.SimpleNamespace(manual_seed=lambda s: f"gen_{s}"))
     monkeypatch.setitem(sys.modules, "torch", fake_torch)
 
     with (
@@ -103,7 +103,7 @@ def test_image_to_3d_color_projection_preview(isolated_core, tmp_path: Path, mon
     img_path = tmp_path / "wolf.png"
     Image.new("RGBA", (128, 128), (110, 120, 140, 255)).save(img_path)
     sample_mesh = trimesh.creation.icosphere(subdivisions=2, radius=1.0)
-    fake_torch = types.SimpleNamespace(Generator=lambda: types.SimpleNamespace(manual_seed=lambda s: f"gen_{s}"))
+    fake_torch = types.SimpleNamespace(Generator=lambda device=None: types.SimpleNamespace(manual_seed=lambda s: f"gen_{s}"))
     monkeypatch.setitem(sys.modules, "torch", fake_torch)
 
     with (
@@ -246,7 +246,7 @@ def test_hunyuan_low_vram_cpu_offload_after_inference(isolated_core, tmp_path: P
             return [sample_mesh]
 
     fake_pipe = FakePipeline()
-    fake_torch = types.SimpleNamespace(Generator=lambda: types.SimpleNamespace(manual_seed=lambda s: f"gen_{s}"))
+    fake_torch = types.SimpleNamespace(Generator=lambda device=None: types.SimpleNamespace(manual_seed=lambda s: f"gen_{s}"))
     monkeypatch.setitem(sys.modules, "torch", fake_torch)
 
     with (
