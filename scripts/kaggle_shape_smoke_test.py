@@ -105,7 +105,7 @@ def main() -> int:
         )
         with Image.open(image_path) as source:
             image = source.convert("RGBA")
-        generator = torch.Generator(device="cpu").manual_seed(args.seed)
+        generator = torch.Generator(device="cuda").manual_seed(args.seed)
         print("Generating shape...")
         with torch.inference_mode():
             result = pipeline(
