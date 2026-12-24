@@ -120,12 +120,8 @@ class MaterialTextureEngine:
     # ── Blender bridge integration ──
 
     def _get_blender_controller(self):
-        """Lazily get the Blender controller, initializing task manager if needed."""
-        if not hasattr(self, "_blender_controller") or self._blender_controller is None:
-            from core import get_core
-            from blender.controller.manager import BlenderController
-            self._blender_controller = BlenderController(get_core())
-        return self._blender_controller
+        """Use the controller owned by this core instance."""
+        return self.core.blender_controller
 
     def _validate_and_submit_texture_op(self, op: Dict[str, Any]) -> Any:
         """Validate and submit a Blender texture operation via the bridge."""
