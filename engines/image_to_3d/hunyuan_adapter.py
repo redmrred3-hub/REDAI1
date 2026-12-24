@@ -200,40 +200,20 @@ class HunyuanImageTo3DEngine:
         subfolder = str(self.core.config.get("datasets.shape_subfolder", "hunyuan3d-dit-v2-1"))
         pipeline_cls = self._import_pipeline_classes()
 
-        # Prefer from_single_file so smart_load_model never attempts a duplicate HuggingFace download
-        fp_kwargs = {
-            "model_path": str(ds["dataset_root"]),
-            "subfolder": subfolder,
-            "use_safetensors": False,
-            "variant": "fp16",
-            "dtype": torch.float16,
-            "device": "cuda",
-        }
-        if hasattr(pipeline_cls, "from_single_file"):
-            pipeline = pipeline_cls.from_single_file(
-                str(ds["shape_checkpoint"]),
-                str(ds["shape_config"]),
-                device="cuda",
-                dtype=torch.float16,
-                use_safetensors=False,
-                from_pretrained_kwargs=fp_kwargs,
-            )
-        else:
-            pipeline = pipeline_cls.from_pretrained(
-                str(ds["dataset_root"]),
-                subfolder=subfolder,
-                use_safetensors=False,
-                variant="fp16",
-                device="cuda",
-                dtype=torch.float16,
-            )
+        # Use the upstream-supported loader. It resolves the local checkpoint/config
+        # through Hunyuan's smart_load_model and avoids custom from_single_file kwargs.
+        # Because model_path is the mounted dataset directory, no Hub download is needed.
+        pipeline = pipeline_cls.from_pretrained(
+            str(ds["dataset_root"]),
+            subfolder=subfolder,
+            use_safetensors=False,
+            variant="fp16",
+            device="cuda",
+            dtype=torch.float16,
+        )
 
-        if bool(self.core.config.get("generation.enable_flashvdm", True)) and hasattr(pipeline, "enable_flashvdm"):
-            try:
-                pipeline.enable_flashvdm(enabled=True, mc_algo="mc", replace_vae=False)
-                log.info("Enabled FlashVDM hierarchical volume decoding (mc_algo=mc, replace_vae=False).")
-            except Exception as exc:
-                log.warning("Could not enable FlashVDM decoder (%s); using default volume decoder.", exc)
+        # Keep the stock VAE decoder for the first verified shape-generation path.
+        # FlashVDM remains disabled until it is tested against this exact local checkpoint.
 
         free_vram = float(avail.get("free_vram_gb", 0.0))
         offload_threshold = float(self.core.config.get("gpu.enable_cpu_offload_below_vram_gb", 16.0))
