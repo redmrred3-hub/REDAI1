@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import argparse
 from pathlib import Path
-import shutil
 import subprocess
 import sys
 
@@ -34,9 +33,11 @@ def prepare_hunyuan_source(cfg: ConfigManager) -> Path:
 
     hunyuan_dir.parent.mkdir(parents=True, exist_ok=True)
     if not expected_pipeline.is_file():
-        if hunyuan_dir.exists():
-            print(f"Removing incomplete Hunyuan3D-2.1 folder at: {hunyuan_dir}")
-            shutil.rmtree(hunyuan_dir, ignore_errors=True)
+        if hunyuan_dir.exists() and any(hunyuan_dir.iterdir()):
+            raise RuntimeError(
+                f"Hunyuan source folder exists but is incomplete: {hunyuan_dir}. "
+                "It was preserved. Move or rename that folder yourself, then rerun setup."
+            )
         hunyuan_dir.mkdir(parents=True, exist_ok=True)
         run(["git", "init"], cwd=hunyuan_dir)
         run(["git", "remote", "add", "origin", repo_url], cwd=hunyuan_dir)
