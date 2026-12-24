@@ -106,7 +106,7 @@ class ProceduralTerrain:
         total = weights.sum(axis=-1, keepdims=True)
         weights /= np.maximum(total, 1e-8)
         empty = total[..., 0] <= 1e-8
-        weights[empty, 1] = 1.0
+        weights[..., 1][empty] = 1.0
         return weights
 
     @staticmethod
