@@ -33,6 +33,12 @@ def main() -> int:
     image_path = Path(args.image).expanduser()
     output_path = Path(args.output).expanduser()
     dataset_root = Path(args.dataset_root).expanduser() if args.dataset_root else None
+    if dataset_root is None:
+        try:
+            from config import ConfigManager
+            dataset_root = ConfigManager().dataset_paths()["dataset_root"]
+        except Exception as exc:
+            print(f"Could not auto-resolve the Hunyuan dataset path: {exc}")
     repo_root = Path(args.repo_root).expanduser()
     checkpoint_name = "model.fp16.ckpt"
     config_name = "config.yaml"
@@ -50,7 +56,7 @@ def main() -> int:
     missing = [str(p) for p in (checkpoint, config, pipeline_file) if not p.is_file()]
     if missing:
         print("BLOCKER: required Hunyuan files are missing:")
-        print("\\n".join(missing))
+        print("\n".join(missing))
         return 4
 
     try:
