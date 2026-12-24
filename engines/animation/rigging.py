@@ -378,6 +378,55 @@ class RiggingEngine:
             "bone_count": len(skeleton.bones),
         }
 
+    def export_rig_bundle(
+        self, skeleton: Skeleton, weights: Dict[str, np.ndarray], output_dir: Path
+    ) -> Dict[str, Any]:
+        """Write a compact skeleton JSON, compressed skinning weights, and manifest."""
+        import json
+
+        output_dir = Path(output_dir)
+        output_dir.mkdir(parents=True, exist_ok=True)
+        skeleton_path = output_dir / "skeleton.json"
+        weights_path = output_dir / "skinning_weights.npz"
+        manifest_path = output_dir / "rig_manifest.json"
+
+        skeleton_payload = {
+            "name": skeleton.name,
+            "coordinate_system": "Z-up",
+            "bones": [
+                {
+                    "name": bone["name"],
+                    "parent": bone.get("parent"),
+                    "bind_pos": np.asarray(bone.get("bind_pos", bone["pos"]), dtype=float).tolist(),
+                    "bind_rot": np.asarray(bone.get("bind_rot", bone.get("rot", [0, 0, 0, 1])), dtype=float).tolist(),
+                    "scale": np.asarray(bone.get("scale", [1, 1, 1]), dtype=float).tolist(),
+                }
+                for bone in skeleton.bones
+            ],
+        }
+        np.savez_compressed(weights_path, **{
+            name: np.asarray(values, dtype=np.float32) for name, values in weights.items()
+        })
+        skeleton_path.write_text(json.dumps(skeleton_payload, indent=2), encoding="utf-8")
+
+        vertex_count = len(next(iter(weights.values()))) if weights else 0
+        manifest = {
+            "skeleton": str(skeleton_path),
+            "skinning_weights": str(weights_path),
+            "bone_count": len(skeleton.bones),
+            "vertex_count": int(vertex_count),
+            "weight_format": "compressed_npz",
+            "coordinate_system": "Z-up",
+        }
+        manifest_path.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+        return {
+            "skeleton_path": str(skeleton_path),
+            "weights_path": str(weights_path),
+            "manifest_path": str(manifest_path),
+            "bone_count": len(skeleton.bones),
+            "vertex_count": int(vertex_count),
+        }
+
     def export_rig_data(self, skeleton: Skeleton, weights: Dict[str, np.ndarray],
                         output_path: Path) -> Dict[str, Any]:
         """Export rig data for runtime use."""
