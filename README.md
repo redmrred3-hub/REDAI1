@@ -14,7 +14,7 @@
 | **4** | Image-to-3D (Hunyuan3D-2.1) | [engines/image_to_3d/](engines/image_to_3d/) | Lazy adapter for Tencent `Hunyuan3D-2.1` reusing `/kaggle/input/.../Hunyuan3D-2.1` weights without duplicate downloads |
 | **5** | 3D Geometry Engine | [engines/geometry/](engines/geometry/) | Mesh inspection, NaN/floater/degenerate repair, normal fixing, UV generation (`xatlas` / box projection), vertex AO & curvature baking, decimation, validated GLB/OBJ/PLY/STL export |
 | **6** | PBR Texture & Material Engine | [engines/texture/](engines/texture/) | Staged `Hunyuan3D-Paint` adapter + UV-space geometric AO/curvature raster baker + PBR map generator & `pygltflib` GLB packer + Cycles baking |
-| **7** | Browser Studio & Gradio UI | [browser/](browser/) | Dark futuristic RED/BLUE Web Studio (`browser/server.py`) + Gradio 5/6 Kaggle share launcher (`browser/app.py`) with multi-mesh/node GLB 3D viewport |
+| **7** | Browser Studio & Gradio UI | [browser/](browser/) | Classic light desktop Studio (`browser/app.py`) + FastAPI service (`browser/server.py`) with multi-mesh/node GLB 3D viewport |
 | **8** | Blender 5.1 Intelligence | [blender/operations/](blender/operations/), [blender/validation/](blender/validation/) | Natural-language → allowlisted `bpy` actions: Hard Ops/BoxCutter workflows, armature rigging, keyframe & NLA animation baking, Cycles AO/Normal/Combined baking, preview rendering, and UE5 FBX export |
 | **9** | Blender 5.1 Controller & Bridge | [blender/controller/](blender/controller/), [blender/communication/](blender/communication/) | Blender detection, TCP JSON socket bridge (`bpy.app.timers` main-thread execution), headless/GUI launch, queue & recovery |
 | **10** | Unreal Engine 5.8 Exporter | [exports/unreal_exporter.py](exports/unreal_exporter.py) | `SM_`/`M_` naming conventions, meter→cm scale validation, UV/triangle checks, GLB/OBJ (+ FBX via Blender), UE 5.8 import report |
@@ -50,7 +50,7 @@ To update an existing checkout safely, run:
 python scripts/kaggle_bootstrap.py
 ```
 
-Dependency installation is intentionally separate and opt-in:
+Dependency installation is intentionally separate and opt-in. Run the read-only preflight first:
 
 ```bash
 python scripts/kaggle_bootstrap.py --install-deps
@@ -65,6 +65,8 @@ The bootstrap never force-resets or cleans a working directory. Model checkpoint
 Open `scripts/RED_AI_Kaggle_Runner.ipynb` on Kaggle with **GPU T4**, **Internet**, and dataset `volo000/red-ai-hunyuan3d-2-1-models` attached (or run the equivalent commands):
 
 ```bash
+python scripts/kaggle_preflight.py
+# Only after CUDA and the Hunyuan checkpoint are detected:
 pip install -r requirements-kaggle.txt
 python scripts/kaggle_setup.py
 python scripts/health_check.py
