@@ -40,7 +40,7 @@ jobs:
             tests: "tests/test_terrain_engine.py tests/test_animation_engine.py tests/test_blender_and_unreal.py"
           - name: browser-and-integration
             tests: "tests/test_browser_interface.py tests/test_full_integration.py tests/test_library_and_recovery.py"
-    name: CPU regression (\${{matrix.suite.name}})
+    name: CPU regression (${{matrix.suite.name}})
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -53,5 +53,5 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           python -m pip install -r requirements.txt pytest
-      - name: Run \${{matrix.suite.name}} tests
-        run: python -m pytest -q --tb=short \${{matrix.suite.tests}}
+      - name: Run ${{matrix.suite.name}} tests
+        run: python -m pytest -q --tb=short ${{matrix.suite.tests}}
