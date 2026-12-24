@@ -464,7 +464,15 @@ def execute_bpy_action(action: str, params: Dict[str, Any], confirmed: bool = Fa
         else:
             return {"ok": False, "error": f"Unsupported extension: {ext}"}
         added = [n for n in bpy.data.objects.keys() if n not in before]
-        return {"ok": True, "imported_objects": added}
+        imported_meshes = [bpy.data.objects[name] for name in added if bpy.data.objects[name].type == "MESH"]
+        if imported_meshes:
+            _select_only(bpy, imported_meshes[0])
+            bpy.context.view_layer.objects.active = imported_meshes[0]
+        return {
+            "ok": True,
+            "imported_objects": added,
+            "active_mesh": imported_meshes[0].name if imported_meshes else None,
+        }
 
     if action == "transform_object":
         obj = _resolve_object(bpy, params.get("object_name"))
@@ -858,6 +866,9 @@ def execute_bpy_action(action: str, params: Dict[str, Any], confirmed: bool = Fa
 
     if action == "create_armature":
         target = _resolve_object(bpy, params.get("target") or params.get("object_name"))
+        if target is None:
+            active = bpy.context.view_layer.objects.active
+            target = active if active is not None and active.type == "MESH" else None
         _ensure_object_mode(bpy)
         if target is not None and target.type == "MESH":
             bpy.context.view_layer.update()
