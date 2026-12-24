@@ -197,9 +197,14 @@ class AnimationEngine:
                     continue
                 track_frames = len(track)
                 frame_base = int(math.floor(clip_time))
-                frame_idx = frame_base % track_frames
-                next_idx = (frame_idx + 1) % track_frames
-                alpha = clip_time - frame_base if track_frames > 1 else 0.0
+                if self.playback_state.get("loop", True):
+                    frame_idx = frame_base % track_frames
+                    next_idx = (frame_idx + 1) % track_frames
+                    alpha = clip_time - frame_base if track_frames > 1 else 0.0
+                else:
+                    frame_idx = min(max(frame_base, 0), track_frames - 1)
+                    next_idx = min(frame_idx + 1, track_frames - 1)
+                    alpha = (clip_time - frame_base) if frame_idx < track_frames - 1 else 0.0
                 curr = track[frame_idx]
                 next_ = track[next_idx]
                 pos = curr[:3] * (1.0 - alpha) + next_[:3] * alpha
