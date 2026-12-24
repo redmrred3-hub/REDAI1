@@ -47,7 +47,7 @@ def main() -> int:
         sys.path.insert(0, str(root))
 
     print(f"\nRED AI checkout: {root}")
-    print("Generated assets should be written outside the Git checkout, e.g. /kaggle/working/redai_outputs.")
+    print("Generated assets should be written outside the Git checkout, the configured /kaggle/working/RED_AI_CORE workspace.")
     # Validate the attached GPU/checkpoint before installing anything.
     # A failed preflight stops here, preserving the Kaggle runtime.
     run([sys.executable, str(root / "scripts" / "kaggle_preflight.py")], cwd=root)
