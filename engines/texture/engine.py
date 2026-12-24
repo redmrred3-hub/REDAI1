@@ -221,112 +221,115 @@ class MaterialTextureEngine:
         prefer_hunyuan_paint: Optional[bool] = None,
         project_image_colors: bool = False,
         use_blender_bridge: bool = True,
+        bake_mesh_maps: bool = True,
     ) -> Dict[str, Any]:
-        """Apply PBR material to a mesh, preferring Blender bridge when available."""
-
-        use_paint = self.core.config.get("materials.prefer_hunyuan_paint", True) if prefer_hunyuan_paint is None else prefer_hunyuan_paint
+        """Apply PBR textures using optional Hunyuan Paint, then a reliable CPU fallback."""
+        src = Path(mesh_path).expanduser()
+        if not src.is_file():
+            raise FileNotFoundError(f"Mesh not found: {src}")
+        use_paint = (
+            bool(self.core.config.get("texture.prefer_hunyuan_paint", False))
+            if prefer_hunyuan_paint is None else bool(prefer_hunyuan_paint)
+        )
+        out_glb = Path(output_path) if output_path else (
+            self.core.config.path("exports_dir") / f"{src.stem}_textured.glb"
+        )
+        out_glb.parent.mkdir(parents=True, exist_ok=True)
         paint_status = self.hunyuan_paint_status()
-        out_glb = Path(output_path) if output_path else (self.core.config.path("exports_dir") / f"{Path(mesh_path).stem}_textured.glb")
 
-        # ── Route via Blender bridge when requested and available ──────────────
-        if use_blender_bridge and paint_status["blocking_reasons"] and "Blender bridge not connected" in str(paint_status["blocking_reasons"][:1]):
-            # Try bridge-based texturing
+        # Live Blender is optional. Do not block the CPU path if it is absent.
+        if use_blender_bridge:
             try:
-                op = {
-                    "action": "create_pbr_material",
-                    "params": {
-                        "preset": preset or "brushed_steel",
-                        "project_image_colors": project_image_colors,
-                    },
-                }
-                # We need a mesh_path and the bridge expects it; embed via params
-                params = {"mesh_path": str(mesh_path), "preset": preset or "brushed_steel", "project_image_colors": project_image_colors}
-                op = {"action": "create_pbr_material", "params": params}
-                result = self._validate_and_submit_texture_op(op)
-                result["engine"] = "Blender_BRIDGE_PBR"
-                result["paint_used"] = False
-                result["preset"] = preset or "brushed_steel"
-                return result
-            except Exception as be:
-                log.warning("Blender bridge create_pbr_material failed (%s); falling back.", be)
+                ctrl = self._get_blender_controller()
+                if ctrl.client.ping(connect_timeout=0.5) is not None:
+                    result = self._validate_and_submit_texture_op({
+                        "action": "create_pbr_material",
+                        "params": {
+                            "mesh_path": str(src),
+                            "preset": preset or "brushed_steel",
+                            "project_image_colors": bool(project_image_colors),
+                        },
+                    })
+                    if isinstance(result, dict) and result.get("mesh_path") and Path(result["mesh_path"]).is_file():
+                        result.update({"engine": "Blender_BRIDGE_PBR", "paint_used": False})
+                        return result
+            except Exception as exc:
+                log.info("Blender PBR bridge unavailable; using CPU PBR: %s", exc)
 
-        # ── Fallback: Hunyuan3D-Paint ──────────────────────────────────────
         if use_paint and image_path and Path(image_path).is_file() and paint_status["available"]:
             try:
-                res = self._run_hunyuan_paint(Path(mesh_path), Path(image_path), Path(out_glb))
-                res["paint_status"] = paint_status
+                result = self._run_hunyuan_paint(src, Path(image_path), out_glb)
+                result["paint_status"] = paint_status
                 self.core.understanding.context.active_mesh_path = str(out_glb)
-                return res
+                return result
             except Exception as exc:
-                log.warning("Hunyuan3D-Paint failed (%s); falling back to procedural PBR.", exc)
+                log.warning("Hunyuan3D-Paint failed; falling back to CPU PBR: %s", exc)
                 paint_status["runtime_error"] = f"{type(exc).__name__}: {exc}"
 
-        # ── Fallback: Procedural PBR (existing code) ────────────────────────
-        if project_image_colors and Path(image_path).is_file() if image_path else False:
-            from core.validation.schema import _is_within
-            from pathlib import Path as _P
-            out_glb = Path(output_path) if output_path else (self.core.config.path("exports_dir") / f"{Path(mesh_path).stem}_textured.glb")
-            try:
-                from core.validation.schema import _is_within as _iv
-                # ... [existing procedural PBR code kept minimal]
-                # Use existing procedural pipeline
-                from engines.texture.pbr_generator import (
-                    MATERIAL_PRESETS as _MP,
-                    modulate_preset as _mod,
-                    generate_pbr_texture_maps as _gen_maps,
-                    pack_pbr_glb as _pack,
-                )
-                mesh = self.core.geometry.load_mesh(Path(mesh_path))
-                preset_name = resolve_preset_name(prompt=prompt, explicit_preset=preset)
-                preset = _MP.get(preset_name, _MP.get("brushed_steel"))
-                preset = _mod(preset, prompt=prompt) if _mod else preset
-                tex_dir = Path(out_glb).parent / f"{Path(out_glb).stem}_textures"
-                tex_dir.mkdir(parents=True, exist_ok=True)
-                baked_guides = None
-                # Simple AO/curvature bake via geometry engine
+        try:
+            from engines.texture.pbr_generator import (
+                generate_pbr_texture_maps,
+                pack_pbr_glb,
+                project_image_to_glb,
+            )
+            mesh = self.core.geometry.load_mesh(src)
+            if getattr(getattr(mesh, "visual", None), "uv", None) is None:
+                mesh = self.core.geometry.generate_uvs(mesh)
+            preset_name = resolve_preset_name(prompt=prompt, explicit_preset=preset)
+            texture_dir = out_glb.parent / f"{out_glb.stem}_textures"
+            baked_guides = None
+            if bake_mesh_maps:
                 try:
                     baked = self.core.geometry.bake_vertex_ao_and_curvature(mesh)
-                    baked_guides = bake_mesh_uv_guides(mesh, baked["vertex_ao"], baked["vertex_curvature"], resolution=512)
-                except Exception:
-                    log.debug("CPU mesh AO/curvature bake skipped: BK.")
-                chosen_preset = _mod(preset, prompt=prompt) if _mod else preset
-                tex_res = int(resolution or self.core.config.get("materials.default_texture_resolution", 512))
-                generated = _gen_maps(
-                    chosen_preset,
-                    tex_dir,
-                    resolution=tex_res,
-                    prompt=prompt,
-                    baked_guides=baked_guides,
-                )
-                out_glb = _pack.pack_pbr_glb(
+                    baked_guides = bake_mesh_uv_guides(
+                        mesh, baked["vertex_ao"], baked["vertex_curvature"],
+                        resolution=max(128, min(2048, int(resolution or 512))),
+                    )
+                except Exception as exc:
+                    log.info("Optional mesh AO/curvature guide bake skipped: %s", exc)
+            generated = generate_pbr_texture_maps(
+                preset_name=preset_name,
+                output_dir=texture_dir,
+                resolution=int(resolution or self.core.config.get("texture.default_texture_resolution", 512)),
+                prompt=prompt,
+                baked_guides=baked_guides,
+            )
+            if project_image_colors and image_path and Path(image_path).is_file():
+                final_path = project_image_to_glb(
                     mesh=mesh,
-                    maps=generated_maps["maps"],
+                    image_path=image_path,
                     output_glb=out_glb,
-                    material_name=f"M_{chosen_preset}",
+                    material_name=f"M_{preset_name}_Projected",
                 )
-                self.core.understanding.context.active_mesh_path = str(out_glb)
-                return {
-                    "engine": "RED_AI_PBR_Engine",
-                    "paint_used": False,
-                    "baked_ao_curvature": baked_guides is not None,
-                    "preset": chosen_preset,
-                    "texture_maps": generated_maps["maps"],
-                    "texture_resolution": tex_res,
-                    "mesh_path": str(out_glb),
-                    "glb_path": str(out_glb),
-                    "size_bytes": out_glb.stat().st_size,
-                }
-            except Exception as exc:
-                log.error("Procedural PBR generation failed: %s", exc)
-                raise GenerationError(f"Procedural PBR generation failed: {exc}", code="PROCEDURAL_PBR_FAILED") from exc
-
-        # Ultimate fallback: just return status
-        return {
-            "engine": "RED_AI_Texturing_Error",
-            "paint_used": False,
-            "error": "No suitable texturing path available",
-            "paint_status": paint_status,
-        }
+                color_mode = "reference_image_projection"
+            else:
+                final_path = pack_pbr_glb(
+                    mesh=mesh,
+                    maps=generated["maps"],
+                    output_glb=out_glb,
+                    material_name=f"M_{preset_name}",
+                )
+                color_mode = "procedural_pbr"
+            self.core.understanding.context.active_mesh_path = str(final_path)
+            return {
+                "engine": "RED_AI_PBR_Engine",
+                "paint_used": False,
+                "paint_status": paint_status,
+                "baked_ao_curvature": baked_guides is not None,
+                "preset": preset_name,
+                "color_mode": color_mode,
+                "texture_maps": generated["maps"],
+                "texture_resolution": generated["resolution"],
+                "mesh_path": str(final_path),
+                "glb_path": str(final_path),
+                "size_bytes": final_path.stat().st_size,
+            }
+        except Exception as exc:
+            log.exception("Procedural PBR generation failed")
+            raise GenerationError(
+                f"Procedural PBR generation failed: {type(exc).__name__}: {exc}",
+                code="PROCEDURAL_PBR_FAILED",
+            ) from exc
 
     def bake_textures(
         self,
@@ -335,51 +338,49 @@ class MaterialTextureEngine:
         preset: Optional[str] = None,
         prompt: str = "",
         use_blender_bridge: bool = True,
+        output_dir: Optional[Path | str] = None,
     ) -> Dict[str, Any]:
-        """Bake geometric AO, Curvature, Normal, and ORM maps via Blender bridge or CPU."""
-        from core.validation.schema import _is_within
+        """Bake available PBR maps; use Blender Cycles when connected, CPU PBR otherwise."""
+        src = Path(mesh_path).expanduser()
+        if not src.is_file():
+            raise FileNotFoundError(f"Mesh not found: {src}")
+        out_dir = Path(output_dir) if output_dir else (
+            self.core.config.path("exports_dir") / f"{src.stem}_baked"
+        )
+        out_dir.mkdir(parents=True, exist_ok=True)
 
-        out_glb = Path(output_path) if output_path else (self.core.config.path("exports_dir") / f"{Path(mesh_path).stem}_baked")
-        use_bridge = use_blender_bridge and self._blender_controller is not None
-
-        if use_bridge:
+        if use_blender_bridge:
             try:
                 ctrl = self._get_blender_controller()
-                op = {
-                    "action": "bake_textures",
-                    "params": {
-                        "output_dir": str(out_glb),
-                        "bake_types": ["AO", "NORMAL", "ROUGHNESS", "COMBINED"],
-                        "resolution": max(256, min(2048, int(resolution))),
-                        "samples": 32,
-                        "margin": 8,
-                    },
-                }
-                result = self._validate_and_submit_texture_op(op)
-                result["engine"] = "Blender_Cycles_Baker"
-                return result
-            except Exception as be:
-                log.warning("Blender texture bake bridge failed (%s); falling back to CPU.", be)
+                if ctrl.client.ping(connect_timeout=0.5) is not None:
+                    result = self._validate_and_submit_texture_op({
+                        "action": "bake_textures",
+                        "params": {
+                            "output_dir": str(out_dir),
+                            "bake_types": ["AO", "NORMAL", "ROUGHNESS", "COMBINED"],
+                            "resolution": max(256, min(2048, int(resolution))),
+                            "samples": 32,
+                            "margin": 8,
+                        },
+                    })
+                    if isinstance(result, dict):
+                        result["engine"] = "Blender_Cycles_Baker"
+                        return result
+            except Exception as exc:
+                log.info("Blender Cycles bake unavailable; using CPU PBR maps: %s", exc)
 
-        # CPU fallback: existing procedural bake
-        from core.geometry import GeometryEngine
-        try:
-            geom = self.core.geometry
-            mesh = geom.load_mesh(Path(mesh_path))
-            # Use existing bake method
-            result = self.apply_material(
-                mesh_path=mesh_path,
-                prompt=prompt,
-                preset=preset,
-                resolution=resolution,
-                prefer_hunyuan_paint=False,
-                bake_mesh_maps=True,
-            )
-            result["engine"] = "RED_AI_CPU_Geometry_Baker"
-            return result
-        except Exception as exc:
-            log.error("CPU texture bake failed: %s", exc)
-            raise GenerationError(f"Texture bake failed: {exc}", code="TEXTURE_BAKE_FAILED") from exc
+        result = self.apply_material(
+            mesh_path=src,
+            prompt=prompt,
+            preset=preset,
+            output_path=out_dir / f"{src.stem}_baked.glb",
+            resolution=resolution,
+            prefer_hunyuan_paint=False,
+            bake_mesh_maps=True,
+            use_blender_bridge=False,
+        )
+        result["engine"] = "RED_AI_CPU_PBR_Baker"
+        return result
 
     def export_textured_glb(
         self,
