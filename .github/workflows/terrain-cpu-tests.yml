@@ -5,6 +5,11 @@ on:
     branches: [main]
     paths:
       - "engines/terrain/**"
+      - "engines/animation/**"
+      - "engines/geometry/**"
+      - "engines/texture/**"
+      - "exports/**"
+      - "browser/**"
       - "tests/test_terrain_engine.py"
       - "tests/test_animation_engine.py"
       - "tests/conftest.py"
