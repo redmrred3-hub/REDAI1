@@ -97,7 +97,7 @@ class TerrainMesher:
         xs = np.linspace(-world_w / 2, world_w / 2, w, dtype=np.float32)
         zs = np.linspace(-world_d / 2, world_d / 2, h, dtype=np.float32)
         xx, zz = np.meshgrid(xs, zs)
-        vertices = np.column_stack((xx.reshape(-1), heightmap.astype(np.float32).reshape(-1), zz.reshape(-1)))
+        vertices = np.column_stack((xx.reshape(-1), zz.reshape(-1), heightmap.astype(np.float32).reshape(-1)))
         uvs = np.column_stack((
             np.tile(np.linspace(0.0, 1.0, w, dtype=np.float32), h),
             np.repeat(1.0 - np.linspace(0.0, 1.0, h, dtype=np.float32), w),
@@ -107,8 +107,8 @@ class TerrainMesher:
         b = grid[:-1, 1:].reshape(-1)
         c = grid[1:, 1:].reshape(-1)
         d = grid[1:, :-1].reshape(-1)
-        # Reverse the grid winding so face normals point upward (+Y).
-        indices = np.vstack((np.column_stack((a, c, b)), np.column_stack((c, a, d)))).astype(np.uint32)
+        # Keep the grid winding so face normals point upward (+Z).
+        indices = np.vstack((np.column_stack((a, b, c)), np.column_stack((c, d, a)))).astype(np.uint32)
         normals = self._compute_vertex_normals(vertices, indices, (h, w))
         return {"vertices": vertices, "indices": indices, "uvs": uvs, "normals": normals}
 
