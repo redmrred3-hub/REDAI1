@@ -560,7 +560,7 @@ def build_gradio_interface():
                 ],
                 note="A decimation skip is reported rather than silently damaging the mesh.",
             )
-            return res["output"], res["output"], card, json.dumps(res, indent=2)
+            return res["output"], card, json.dumps(res, indent=2)
         except Exception as exc:
             raise gr.Error(f"{type(exc).__name__}: {exc}")
 
@@ -1064,7 +1064,7 @@ def build_gradio_interface():
                 o_card = gr.HTML()
                 with gr.Accordion("Optimization Report", open=False):
                     o_report = gr.Code(label="Optimization JSON", language="json")
-                o_run.click(_run_optimization, [o_mesh, o_faces], [o_file, o_file, o_card, o_report])
+                o_run.click(_run_optimization, [o_mesh, o_faces], [o_file, o_card, o_report])
 
             with gr.Tab("Animation & Rigging", id="animation"):
                 gr.Markdown("Animation presets and rig templates are available in RED AI. Actual armature creation, automatic weights, animation baking, and animated export run through the connected Blender bridge.")
