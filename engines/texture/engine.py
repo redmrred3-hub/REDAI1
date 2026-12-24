@@ -233,25 +233,8 @@ class MaterialTextureEngine:
         out_glb.parent.mkdir(parents=True, exist_ok=True)
         paint_status = self.hunyuan_paint_status()
 
-        # Live Blender is optional. Do not block the CPU path if it is absent.
-        if use_blender_bridge:
-            try:
-                ctrl = self._get_blender_controller()
-                if ctrl.client.ping(connect_timeout=0.5) is not None:
-                    result = self._validate_and_submit_texture_op({
-                        "action": "create_pbr_material",
-                        "params": {
-                            "mesh_path": str(src),
-                            "preset": preset or "brushed_steel",
-                            "project_image_colors": bool(project_image_colors),
-                        },
-                    })
-                    if isinstance(result, dict) and result.get("mesh_path") and Path(result["mesh_path"]).is_file():
-                        result.update({"engine": "Blender_BRIDGE_PBR", "paint_used": False})
-                        return result
-            except Exception as exc:
-                log.info("Blender PBR bridge unavailable; using CPU PBR: %s", exc)
-
+        # Blender's current material action creates a material datablock but
+        # does not export a textured mesh. Use the complete CPU PBR packer here.
         if use_paint and image_path and Path(image_path).is_file() and paint_status["available"]:
             try:
                 result = self._run_hunyuan_paint(src, Path(image_path), out_glb)
@@ -336,12 +319,12 @@ class MaterialTextureEngine:
         use_blender_bridge: bool = True,
         output_dir: Optional[Path | str] = None,
     ) -> Dict[str, Any]:
-        """Bake available PBR maps; use Blender Cycles when connected, CPU PBR otherwise."""
-        src = Path(mesh_path).expanduser()
+        """Bake PBR maps in Blender Cycles when connected; otherwise build a CPU PBR GLB."""
+        src = self.core._stage_mesh_input(mesh_path) if hasattr(self.core, "_stage_mesh_input") else Path(mesh_path).expanduser().resolve()
         if not src.is_file():
             raise FileNotFoundError(f"Mesh not found: {src}")
-        out_dir = Path(output_dir) if output_dir else (
-            self.core.config.path("exports_dir") / f"{src.stem}_baked"
+        out_dir = self.core.files.ensure_safe_path(
+            Path(output_dir) if output_dir else self.core.config.path("exports_dir") / f"{src.stem}_baked"
         )
         out_dir.mkdir(parents=True, exist_ok=True)
 
@@ -349,21 +332,36 @@ class MaterialTextureEngine:
             try:
                 ctrl = self._get_blender_controller()
                 if ctrl.client.ping(connect_timeout=0.5) is not None:
-                    result = self._validate_and_submit_texture_op({
-                        "action": "bake_textures",
-                        "params": {
-                            "output_dir": str(out_dir),
-                            "bake_types": ["AO", "NORMAL", "ROUGHNESS", "COMBINED"],
-                            "resolution": max(256, min(2048, int(resolution))),
-                            "samples": 32,
-                            "margin": 8,
-                        },
-                    })
-                    if isinstance(result, dict):
-                        result["engine"] = "Blender_Cycles_Baker"
-                        return result
+                    batch = ctrl.execute_batch(
+                        [
+                            {"action": "import_asset", "params": {"filepath": str(src)}},
+                            {
+                                "action": "bake_textures",
+                                "params": {
+                                    "output_dir": str(out_dir),
+                                    "bake_types": ["AO", "NORMAL", "ROUGHNESS", "COMBINED"],
+                                    "resolution": max(256, min(2048, int(resolution))),
+                                    "samples": 32,
+                                    "margin": 8,
+                                },
+                            },
+                        ],
+                        save_bundle_if_offline=False,
+                    )
+                    if batch.get("executed_live") and batch.get("results"):
+                        baked = batch["results"][-1]
+                        saved = baked.get("saved_files", {})
+                        if saved:
+                            return {
+                                "engine": "Blender_Cycles_Baker",
+                                "mesh_path": str(src),
+                                "output_dir": str(out_dir),
+                                "baked_maps": saved,
+                                "object_name": baked.get("object_name"),
+                            }
+                    log.info("Blender Cycles bridge did not produce baked maps; using CPU PBR.")
             except Exception as exc:
-                log.info("Blender Cycles bake unavailable; using CPU PBR maps: %s", exc)
+                log.info("Blender Cycles bake unavailable; using CPU PBR: %s", exc)
 
         result = self.apply_material(
             mesh_path=src,
