@@ -22,6 +22,7 @@ datasets:
   hunyuan3d_repo_subpath: third_party/Hunyuan3D-2.1
 
 app:
+  name: RED AI
   environment: auto
   log_level: INFO
 
