@@ -13,3 +13,18 @@ The first delivery gate is a reliable Kaggle Hunyuan3D-2.1 shape-generation path
 
 ## Verification boundary
 These scripts are committed but have not been executed inside the user's Kaggle session. A successful preflight only proves that CUDA and candidate files are visible; it does not prove that Hunyuan3D imports, checkpoint loading, or inference succeeds. Those are the next runtime gates.
+
+## Hunyuan shape-generation milestone
+
+- The RED AI adapter now uses Hunyuan3D-2.1's upstream `from_pretrained` loader against the mounted local dataset.
+- The adapter's generation defaults now read the existing `image_to_3d` configuration keys.
+- The random generator is created on CUDA to match the inference device.
+- Added `scripts/kaggle_shape_smoke_test.py` for a real GPU inference + GLB reload check.
+- Kaggle bootstrap now runs the safe preflight, then the Hunyuan source setup. Incomplete source folders are preserved rather than deleted.
+- **Not yet verified:** a real Kaggle inference run. The smoke test must complete successfully in the user's Kaggle GPU session before this milestone can be marked passed.
+
+Run after bootstrap:
+
+```bash
+python scripts/kaggle_shape_smoke_test.py --image /kaggle/working/input.png
+```
