@@ -173,12 +173,16 @@ class ConfigManager:
         return created
 
     def dataset_paths(self) -> Dict[str, Path]:
-        ds_root = Path(self.get("datasets.hunyuan3d_2_1_root"))
+        root_value = self.get("datasets.hunyuan3d_2_1_root")
+        ds_root = Path(str(root_value)) if root_value else (
+            Path("/kaggle/input") if self.environment == "kaggle" else self.path("model_library_dir") / "Hunyuan3D-2.1"
+        )
         subfolder = str(self.get("datasets.shape_subfolder", "hunyuan3d-dit-v2-1"))
         ckpt_name = str(self.get("datasets.shape_checkpoint_name", "model.fp16.ckpt"))
         cfg_name = str(self.get("datasets.shape_config_name", "config.yaml"))
         paint_sub = str(self.get("datasets.paint_subfolder", "hunyuan3d-paint-pbr-v2-1"))
-        repo_path = Path(self.get("datasets.hunyuan3d_repo_path"))
+        repo_value = self.get("datasets.hunyuan3d_repo_path")
+        repo_path = Path(str(repo_value)) if repo_value else self.path("third_party_dir") / "Hunyuan3D-2.1"
         return {
             "dataset_root": ds_root,
             "shape_checkpoint": ds_root / subfolder / ckpt_name,
