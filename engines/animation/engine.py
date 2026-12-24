@@ -85,7 +85,25 @@ class AnimationEngine:
         }
 
     def register_skeleton(self, skeleton: Skeleton) -> str:
-        """Register a skeleton and return its ID."""
+        """Validate and register a skeleton and return its ID."""
+        if not skeleton.bones:
+            raise ValidationError("Skeleton must contain at least one bone.", code="EMPTY_SKELETON")
+        names = [str(bone.get("name", "")).strip() for bone in skeleton.bones]
+        if any(not name for name in names) or len(set(names)) != len(names):
+            raise ValidationError("Skeleton bone names must be non-empty and unique.", code="INVALID_SKELETON_BONES")
+        name_set = set(names)
+        for bone in skeleton.bones:
+            parent = bone.get("parent")
+            if parent is not None and parent not in name_set:
+                raise ValidationError(f"Unknown parent bone '{parent}' for '{bone['name']}'.", code="INVALID_SKELETON_PARENT")
+            for key, default, length in (
+                ("bind_pos", bone.get("pos", [0, 0, 0]), 3),
+                ("bind_rot", bone.get("rot", [0, 0, 0, 1]), 4),
+            ):
+                value = np.asarray(bone.get(key, default), dtype=np.float32)
+                if value.shape != (length,) or not np.isfinite(value).all():
+                    raise ValidationError(f"Bone '{bone['name']}' has invalid {key}.", code="INVALID_BONE_TRANSFORM")
+        skeleton.bone_map = {bone_name: index for index, bone_name in enumerate(names)}
         sid = skeleton.name or str(uuid.uuid4())[:8]
         self.skeletons[sid] = skeleton
         if self.active_skeleton is None:
@@ -113,7 +131,7 @@ class AnimationEngine:
                      mask: Optional[List[str]] = None, additive: bool = False) -> AnimationLayer:
         """Create a new animation layer."""
         clip = self.clips.get(clip_id) if clip_id else None
-        layer = AnimationLayer(name=name, clip=clip, weight=weight, mask=mask, additive=additive)
+        layer = AnimationLayer(name=name, clip=clip, weight=float(np.clip(weight, 0.0, 1.0)), mask=mask, additive=additive)
         self.layers.append(layer)
         return layer
 
