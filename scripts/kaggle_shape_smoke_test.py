@@ -15,7 +15,7 @@ from pathlib import Path
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--image", required=True, help="Input PNG/JPG/WEBP image")
-    parser.add_argument("--output", default="/kaggle/working/RED_AI_shape_smoke.glb")
+    parser.add_argument("--output", default="/kaggle/working/RED_AI_CORE/output/RED_AI_shape_smoke.glb")
     parser.add_argument("--dataset-root", default=os.environ.get("RED_AI_HUNYUAN_DATASET", ""))
     parser.add_argument("--repo-root", default=os.environ.get("RED_AI_HUNYUAN_REPO", ""))
     parser.add_argument("--subfolder", default="hunyuan3d-dit-v2-1")
