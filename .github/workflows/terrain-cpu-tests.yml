@@ -1,0 +1,41 @@
+name: RED AI Terrain CPU Tests
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "engines/terrain/**"
+      - "tests/test_terrain_engine.py"
+      - "tests/conftest.py"
+      - "core/**"
+      - "config/**"
+      - "requirements.txt"
+      - ".github/workflows/terrain-cpu-tests.yml"
+  pull_request:
+    paths:
+      - "engines/terrain/**"
+      - "tests/test_terrain_engine.py"
+      - "tests/conftest.py"
+      - "core/**"
+      - "config/**"
+      - "requirements.txt"
+      - ".github/workflows/terrain-cpu-tests.yml"
+
+jobs:
+  terrain-cpu:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt pytest
+      - name: Run terrain regression tests
+        run: python -m pytest -q tests/test_terrain_engine.py
