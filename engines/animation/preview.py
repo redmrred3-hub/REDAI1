@@ -46,7 +46,11 @@ class AnimationPreview:
     def load_clip(self, clip: AnimationClip):
         """Load an animation clip for preview."""
         self.active_clip = clip
-        self.animation_engine.register_clip(clip)
+        self.animation_engine.layers = [
+            layer for layer in self.animation_engine.layers if layer.name != "preview"
+        ]
+        clip_id = self.animation_engine.register_clip(clip)
+        self.animation_engine.create_layer("preview", clip_id, weight=1.0)
         self.timeline.total_frames = clip.num_frames()
         self.timeline.fps = clip.fps
         self.timeline.current_frame = 0
