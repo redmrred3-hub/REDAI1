@@ -1,0 +1,89 @@
+"""CPU regression tests for the procedural terrain subsystem."""
+from pathlib import Path
+
+import numpy as np
+import trimesh
+
+
+def _small_terrain(core, seed=123):
+    return core.terrain.generate_terrain(
+        config=__import__("engines.terrain.engine", fromlist=["TerrainConfig"]).TerrainConfig(
+            size=(32, 32),
+            world_size=(240.0, 180.0),
+            min_height=0.0,
+            max_height=80.0,
+            seed=seed,
+            noise_octaves=4,
+            erosion_iterations=0,
+            lod_levels=5,
+            grass_density=0.02,
+            rock_density=0.01,
+            tree_density=0.01,
+        )
+    )
+
+
+def test_terrain_pipeline_builds_valid_y_up_lods(isolated_core):
+    terrain = _small_terrain(isolated_core)
+
+    assert terrain.heightmap.shape == (32, 32)
+    assert terrain.splatmap.shape == (32, 32, 5)
+    assert np.isfinite(terrain.heightmap).all()
+    assert np.isfinite(terrain.normalmap).all()
+    assert np.allclose(terrain.splatmap.sum(axis=-1), 1.0, atol=1e-5)
+    assert len(terrain.mesh_lods) == 5
+
+    base = terrain.mesh_lods[0]
+    assert base["vertices"].shape == (32 * 32, 3)
+    assert base["indices"].shape == (2 * 31 * 31, 3)
+    assert float(np.mean(base["normals"][:, 1])) > 0.0
+
+    for lod in terrain.mesh_lods:
+        assert lod["vertices"].shape[1] == 3
+        assert lod["indices"].shape[1] == 3
+        assert lod["uvs"].shape == (len(lod["vertices"]), 2)
+        assert np.isfinite(lod["vertices"]).all()
+        assert np.isfinite(lod["normals"]).all()
+        assert np.allclose(lod["vertices"][:, 0].min(), -120.0)
+        assert np.allclose(lod["vertices"][:, 0].max(), 120.0)
+        assert np.allclose(lod["vertices"][:, 2].min(), -90.0)
+        assert np.allclose(lod["vertices"][:, 2].max(), 90.0)
+
+
+def test_terrain_instances_are_reproducible(isolated_core):
+    first = _small_terrain(isolated_core, seed=987)
+    second = _small_terrain(isolated_core, seed=987)
+
+    for kind in ("grass", "rocks", "trees"):
+        a = first.instances[kind]
+        b = second.instances[kind]
+        assert len(a) == len(b)
+        for item_a, item_b in zip(a, b):
+            assert item_a.name == item_b.name
+            assert np.allclose(item_a.position, item_b.position)
+            assert np.allclose(item_a.rotation, item_b.rotation)
+            assert np.allclose(item_a.scale, item_b.scale)
+
+
+def test_terrain_export_package_and_height_queries(isolated_core, tmp_path: Path):
+    terrain = _small_terrain(isolated_core, seed=321)
+    exports = isolated_core.terrain.export_terrain(terrain, tmp_path / "terrain")
+
+    assert exports["heightmap"]
+    assert exports["mesh"]
+    assert exports["textures"]
+    assert exports["instances"]
+    assert exports["collision"]
+    assert all(Path(p).is_file() for group in exports.values() for p in group)
+
+    lod_glb = Path(exports["mesh"][0])
+    loaded = trimesh.load(str(lod_glb), force="mesh")
+    assert len(loaded.vertices) > 0
+    assert getattr(loaded.visual, "uv", None) is not None
+
+    center_height = isolated_core.terrain.collision.get_terrain_height_at(terrain, 0.0, 0.0)
+    assert np.isfinite(center_height)
+    collision = isolated_core.terrain.collision.check_collision_point(
+        terrain, np.array([0.0, center_height - 1.0, 0.0], dtype=np.float32)
+    )
+    assert collision["collision"] is True
