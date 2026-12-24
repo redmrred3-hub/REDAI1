@@ -213,37 +213,88 @@ class TerrainTexturing:
         return result
 
     def export_textures(self, terrain_data: Any, output_dir: Path) -> List[str]:
-        """Export all terrain textures."""
+        """Export biome masks plus deterministic per-biome PBR texture sets."""
+        import json
+
         output_dir = Path(output_dir)
         output_dir.mkdir(parents=True, exist_ok=True)
+        exported: List[str] = []
 
-        exported = []
+        colormap_path = output_dir / "colormap.png"
+        Image.fromarray(terrain_data.colormap, mode="RGB").save(colormap_path)
+        exported.append(str(colormap_path))
 
-        # Export colormap
-        cm_path = output_dir / "colormap.png"
-        Image.fromarray(terrain_data.colormap, mode="RGB").save(cm_path)
-        exported.append(str(cm_path))
+        for index in range(terrain_data.splatmap.shape[2]):
+            layer_name = self.DEFAULT_LAYERS[index]["name"] if index < len(self.DEFAULT_LAYERS) else f"layer_{index}"
+            channel = np.clip(terrain_data.splatmap[:, :, index] * 255.0, 0, 255).astype(np.uint8)
+            mask_path = output_dir / f"splatmap_{layer_name}.png"
+            Image.fromarray(channel, mode="L").save(mask_path)
+            exported.append(str(mask_path))
 
-        # Export splatmap channels
-        for i in range(terrain_data.splatmap.shape[2]):
-            layer_name = self.DEFAULT_LAYERS[i]["name"] if i < len(self.DEFAULT_LAYERS) else f"layer_{i}"
-            channel = (terrain_data.splatmap[:, :, i] * 255).astype(np.uint8)
-            ch_path = output_dir / f"splatmap_{layer_name}.png"
-            Image.fromarray(channel, mode="L").save(ch_path)
-            exported.append(str(ch_path))
+        normal = np.clip((terrain_data.normalmap * 0.5 + 0.5) * 255.0, 0, 255).astype(np.uint8)
+        normal_path = output_dir / "normalmap.png"
+        Image.fromarray(normal, mode="RGB").save(normal_path)
+        exported.append(str(normal_path))
 
-        # Export normal map
-        nm = terrain_data.normalmap
-        nm_img = ((nm * 0.5 + 0.5) * 255).astype(np.uint8)
-        nm_path = output_dir / "normalmap.png"
-        Image.fromarray(nm_img, mode="RGB").save(nm_path)
-        exported.append(str(nm_path))
-
-        # Export combined material texture (albedo with splat blending)
-        # This would require the actual layer textures
-        # For now, export the colormap as albedo
         albedo_path = output_dir / "albedo.png"
         Image.fromarray(terrain_data.colormap, mode="RGB").save(albedo_path)
         exported.append(str(albedo_path))
 
+        # Produce lightweight, deterministic tiling maps for each biome. These
+        # are real PBR channels, not a claim of scanned/photo-real source data.
+        cfg = getattr(terrain_data, "config", None)
+        seed = int(getattr(cfg, "seed", 42))
+        resolution = int(np.clip(getattr(cfg, "texture_resolution", 512), 128, 1024))
+        detail_maps = self.generate_detail_textures(base_size=resolution, seed=seed)
+        pbr_dir = output_dir / "terrain_pbr"
+        pbr_dir.mkdir(parents=True, exist_ok=True)
+        manifest: Dict[str, Any] = {
+            "coordinate_system": "Z-up",
+            "texture_resolution": resolution,
+            "seed": seed,
+            "materials": {},
+        }
+
+        for index, layer in enumerate(self.DEFAULT_LAYERS):
+            name = layer["name"]
+            albedo = detail_maps[name]
+            gray = albedo.astype(np.float32).mean(axis=2) / 255.0
+            gy, gx = np.gradient(gray)
+            strength = 3.0
+            nx, ny, nz = -gx * strength, -gy * strength, np.ones_like(gray)
+            norm = np.sqrt(nx * nx + ny * ny + nz * nz) + 1e-8
+            normal_rgb = np.stack((
+                (nx / norm * 0.5 + 0.5) * 255.0,
+                (ny / norm * 0.5 + 0.5) * 255.0,
+                (nz / norm * 0.5 + 0.5) * 255.0,
+            ), axis=-1).clip(0, 255).astype(np.uint8)
+            rough_value = int(round(float(layer["roughness"]) * 255.0))
+            metal_value = int(round(float(layer["metallic"]) * 255.0))
+            roughness = np.full((resolution, resolution), rough_value, dtype=np.uint8)
+            metallic = np.full((resolution, resolution), metal_value, dtype=np.uint8)
+            ao = np.full((resolution, resolution), 255, dtype=np.uint8)
+
+            channels = {
+                "albedo": albedo,
+                "normal": normal_rgb,
+                "roughness": roughness,
+                "metallic": metallic,
+                "ao": ao,
+            }
+            channel_paths: Dict[str, str] = {}
+            for channel_name, pixels in channels.items():
+                path = pbr_dir / f"{name}_{channel_name}.png"
+                Image.fromarray(pixels).save(path)
+                channel_paths[channel_name] = str(path)
+                exported.append(str(path))
+            manifest["materials"][name] = {
+                "tile_size": float(getattr(cfg, "detail_texture_scale", 10.0)),
+                "height_range": list(layer["height_range"]),
+                "slope_range_degrees": list(layer["slope_range"]),
+                "maps": channel_paths,
+            }
+
+        manifest_path = pbr_dir / "terrain_materials.json"
+        manifest_path.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+        exported.append(str(manifest_path))
         return exported
