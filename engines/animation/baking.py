@@ -323,12 +323,9 @@ class AnimationBaking:
         src_times = np.arange(len(track), dtype=np.float64) / src_fps
         dst_times = np.minimum(np.arange(dst_frames, dtype=np.float64) / dst_fps, src_times[-1])
 
-        for ch in range(7):
-            # Linear interpolation for position, SLERP for rotation
-            if ch < 3:  # Position
-                new_track[:, ch] = np.interp(dst_times, src_times, track[:, ch])
-            else:  # Rotation - SLERP
-                new_track[:, ch] = self._slerp_interpolate(dst_times, src_times, track[:, ch])
+        for ch in range(3):
+            new_track[:, ch] = np.interp(dst_times, src_times, track[:, ch])
+        new_track[:, 3:] = self._slerp_interpolate(dst_times, src_times, np.asarray(track[:, 3:], dtype=np.float32))
 
         # Renormalize quaternions
         quats = new_track[:, 3:]
