@@ -1031,6 +1031,9 @@ def execute_bpy_action(action: str, params: Dict[str, Any], confirmed: bool = Fa
 
     if action == "bake_textures":
         obj = _resolve_object(bpy, params.get("target") or params.get("object_name"))
+        if obj is None:
+            active = bpy.context.view_layer.objects.active
+            obj = active if active is not None and active.type == "MESH" else None
         if obj is None or obj.type != "MESH":
             return {"ok": False, "error": "Texture baking requires a MESH object."}
         _ensure_object_mode(bpy)
