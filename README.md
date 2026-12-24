@@ -14,7 +14,7 @@
 | **4** | Image-to-3D (Hunyuan3D-2.1) | [engines/image_to_3d/](engines/image_to_3d/) | Lazy adapter for Tencent `Hunyuan3D-2.1` reusing `/kaggle/input/.../Hunyuan3D-2.1` weights without duplicate downloads |
 | **5** | 3D Geometry Engine | [engines/geometry/](engines/geometry/) | Mesh inspection, NaN/floater/degenerate repair, normal fixing, UV generation (`xatlas` / box projection), vertex AO & curvature baking, decimation, validated GLB/OBJ/PLY/STL export |
 | **6** | PBR Texture & Material Engine | [engines/texture/](engines/texture/) | Staged `Hunyuan3D-Paint` adapter + UV-space geometric AO/curvature raster baker + PBR map generator & `pygltflib` GLB packer + Cycles baking |
-| **7** | Browser Studio & Gradio UI | [browser/](browser/) | Classic light desktop Studio (`browser/app.py`) + FastAPI service (`browser/server.py`) with multi-mesh/node GLB 3D viewport |
+| **7** | Browser Studio & Gradio UI | [browser/](browser/) | Classic light Gradio Studio (`browser/app.py`, default launcher) + FastAPI service (`browser/server.py`) with multi-mesh/node GLB 3D viewport |
 | **8** | Blender 5.1 Intelligence | [blender/operations/](blender/operations/), [blender/validation/](blender/validation/) | Natural-language → allowlisted `bpy` actions: Hard Ops/BoxCutter workflows, armature rigging, keyframe & NLA animation baking, Cycles AO/Normal/Combined baking, preview rendering, and UE5 FBX export |
 | **9** | Blender 5.1 Controller & Bridge | [blender/controller/](blender/controller/), [blender/communication/](blender/communication/) | Blender detection, TCP JSON socket bridge (`bpy.app.timers` main-thread execution), headless/GUI launch, queue & recovery |
 | **10** | Unreal Engine 5.8 Exporter | [exports/unreal_exporter.py](exports/unreal_exporter.py) | `SM_`/`M_` naming conventions, meter→cm scale validation, UV/triangle checks, GLB/OBJ (+ FBX via Blender), UE 5.8 import report |
@@ -70,7 +70,7 @@ python scripts/kaggle_preflight.py
 pip install -r requirements-kaggle.txt
 python scripts/kaggle_setup.py
 python scripts/health_check.py
-python browser/app.py --share
+python browser/app.py --share  # launches the classic light Gradio Studio
 ```
 
 > **Note:** `requirements-kaggle.txt` intentionally omits `torch`/`torchvision` so Kaggle's preinstalled CUDA PyTorch build is preserved.
@@ -91,6 +91,16 @@ blender --python blender\communication\bridge_server.py
 ```
 
 ---
+
+## CPU regression suites
+
+The terrain, rigging, and animation regression tests are wired into GitHub Actions. They can also be run manually from the repository root:
+
+```bash
+python -m pytest -q tests/test_terrain_engine.py tests/test_animation_engine.py
+```
+
+These tests do not replace the separate Kaggle GPU inference, live Blender bridge, or Unreal Editor import checks.
 
 ## Verification & Honesty Notes
 
