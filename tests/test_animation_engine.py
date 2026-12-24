@@ -204,6 +204,12 @@ def test_core_animation_workflow_writes_rig_clip_and_execution_plan(isolated_cor
     assert Path(result["animation_clip"]).is_file()
     assert Path(result["preview_data"]).is_file()
     plan = json.loads(Path(result["blender_plan"]).read_text(encoding="utf-8"))
+    from blender.validation.schema import validate_blender_operation
+    for operation in plan["operations"]:
+        validate_blender_operation(
+            operation,
+            allowed_roots=[isolated_core.config.path("workspace")],
+        )
     actions = [item["action"] for item in plan["operations"]]
     assert "create_armature" in actions
     assert "animate_object" in actions
