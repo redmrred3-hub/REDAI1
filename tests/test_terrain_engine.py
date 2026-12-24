@@ -98,3 +98,17 @@ def test_terrain_detail_textures_are_deterministic(isolated_core):
     assert first.keys() == second.keys()
     for name in first:
         assert np.array_equal(first[name], second[name])
+
+
+def test_meshlet_fallback_partitions_every_triangle_within_limits(isolated_core):
+    terrain = _small_terrain(isolated_core, seed=444)
+    lod = terrain.mesh_lods[0]
+    result = isolated_core.terrain.mesher._fallback_meshlets(
+        lod["vertices"], lod["indices"], max_vertices=32, max_triangles=24
+    )
+    assert result["meshlet_count"] > 0
+    assert sum(len(chunk) // 3 for chunk in result["meshlet_triangles"]) == len(lod["indices"])
+    for vertex_ids, local_triangles in zip(result["meshlet_vertices"], result["meshlet_triangles"]):
+        assert len(vertex_ids) <= 32
+        assert len(local_triangles) // 3 <= 24
+        assert int(local_triangles.max()) < len(vertex_ids)
