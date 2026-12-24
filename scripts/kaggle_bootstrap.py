@@ -59,7 +59,7 @@ def main() -> int:
     # Hunyuan source code. This never downloads model weights.
     run([sys.executable, str(root / "scripts" / "kaggle_preflight.py")], cwd=root)
     run([sys.executable, str(root / "scripts" / "kaggle_setup.py")], cwd=root)
-    print("\\nSETUP COMPLETE: RED AI code and Hunyuan source are ready.")
+    print("\nSETUP COMPLETE: RED AI code and Hunyuan source are ready.")
     print("Next: provide an input image and run scripts/kaggle_shape_smoke_test.py.")
     return 0
 
