@@ -39,31 +39,26 @@ def test_dimension_extraction(isolated_core):
 
 
 def test_conversational_assistant_advisory_inspect_and_compound_chain(isolated_core):
-    # Keep CI fast while exercising the complete CPU pipeline.
-    isolated_core.config.set("texture.default_texture_resolution", 128)
+    # Keep this focused on assistant routing; the full generation/material/export
+    # chain is exercised independently by test_full_integration.py.
     advice = isolated_core.execute_command("How should I optimize polycount for Unreal Engine?")
     assert advice["plan"]["task_type"] == "assistant_advice"
     assert "generation" not in advice
     assert "Unreal Engine 5.8" in advice["assistant_reply"]
     assert len(advice["suggestions"]) >= 2
 
-    # Compound multi-stage command: generate vehicle + apply PBR material + prepare UE 5.8 export
-    compound = isolated_core.execute_command(
-        "Create a futuristic military vehicle with red armor material and prepare for Unreal Engine",
-        allow_procedural_fallback=True,
-    )
-    assert compound["plan"]["task_type"] == "text_to_3d"
-    assert Path(compound["generation"]["glb_path"]).is_file()
-    assert Path(compound["texture"]["glb_path"]).is_file()
-    assert Path(compound["unreal_export"]["exports"]["glb"]).is_file()
-    assert len(isolated_core.understanding.context.gradio_chat_messages()) >= 4
+    import trimesh
 
-    # Active mesh inspection via natural language
+    mesh = isolated_core.geometry.generate_uvs(trimesh.creation.box())
+    mesh_file = isolated_core.config.path("output_dir") / "sample_inspection.glb"
+    mesh.export(str(mesh_file))
+    isolated_core.understanding.context.active_mesh_path = str(mesh_file)
+
     insp = isolated_core.execute_command("Inspect active mesh topology and UVs")
     assert insp["plan"]["task_type"] == "inspect_asset"
     assert insp["inspection"]["geometry"]["has_uvs"] is True
 
-    # Animation + Baking parameter extraction
+    # Animation + baking parameter extraction
     anim_plan = isolated_core.understanding.analyze(
         "Create a mech robot with biped rig armature, animate wave 72 frames at 30 fps, bake AO and normal maps 1024px"
     )
@@ -76,3 +71,4 @@ def test_conversational_assistant_advisory_inspect_and_compound_chain(isolated_c
     assert anim_plan["parameters"]["wants_bake"] is True
     assert "AO" in anim_plan["parameters"]["bake_types"]
     assert "NORMAL" in anim_plan["parameters"]["bake_types"]
+    assert len(isolated_core.understanding.context.gradio_chat_messages()) >= 4
