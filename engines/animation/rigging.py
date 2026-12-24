@@ -326,56 +326,30 @@ class RiggingEngine:
 
     def create_rig_in_blender(self, skeleton: Skeleton, mesh_path: str,
                               armature_name: str = "Armature") -> Dict[str, Any]:
-        """Generate Blender operations to create the rig."""
-        ops = []
-        valid_bones = {bone["name"] for bone in skeleton.bones}
+        """Build a bridge-allowlisted armature operation for the exported rig data.
 
-        # Create armature
-        ops.append({
+        The current Blender bridge can build its biped preset or a generic spine
+        chain. Full custom CPU skeleton definitions remain in the rig bundle and
+        are not falsely represented as being imported into Blender.
+        """
+        requested_preset = skeleton.name.removesuffix("_rig").lower()
+        blender_preset = "biped_simple" if requested_preset == "biped_simple" else "spine_chain"
+        operation = {
             "action": "create_armature",
             "params": {
-                "name": armature_name,
-                "bones": [
-                    {
-                        "name": b["name"],
-                        "parent": b.get("parent"),
-                        "head": np.asarray(b["pos"], dtype=float).tolist(),
-                        "tail": (np.asarray(b["pos"], dtype=float) + np.array([0, 0, 0.1])).tolist(),
-                        "roll": 0.0,
-                    }
-                    for b in skeleton.bones
-                ]
-            }
-        })
-
-        # Add IK constraints
-        for bone in skeleton.bones:
-            if "ik_chains" in bone:
-                for ik in bone["ik_chains"]:
-                    ops.append({
-                        "action": "add_ik_constraint",
-                        "params": {
-                            "bone": ik["tip"],
-                            "target": ik["root"],
-                            "pole_target": ik.get("pole") if ik.get("pole") in valid_bones else None,
-                            "chain_length": 2,
-                        }
-                    })
-
-        # Parent mesh to armature with automatic weights
-        ops.append({
-            "action": "parent_with_weights",
-            "params": {
-                "mesh": mesh_path,
-                "armature": armature_name,
-                "weight_method": "AUTOMATIC",
-            }
-        })
-
+                "target": str(mesh_path),
+                "name": str(armature_name),
+                "preset": blender_preset,
+                "bones_count": max(2, min(16, len(skeleton.bones))),
+                "bind_weights": "AUTOMATIC",
+            },
+        }
         return {
-            "operations": ops,
+            "operations": [operation],
             "armature_name": armature_name,
             "bone_count": len(skeleton.bones),
+            "blender_preset": blender_preset,
+            "custom_skeleton_exported_separately": True,
         }
 
     def export_rig_bundle(
