@@ -116,3 +116,69 @@ def test_rigging_weights_and_exports_are_valid_json(isolated_core, tmp_path):
     constraints = [op for op in operations["operations"] if op["action"] == "add_ik_constraint"]
     assert len(constraints) == len(isolated_core.rigging.presets["biped_simple"].ik_chains)
     assert all(op["params"]["pole_target"] is None for op in constraints)
+
+
+def test_animation_baking_resamples_without_shortening_duration(isolated_core):
+    from engines.animation.baking import BakeSettings
+
+    source = AnimationClip(
+        name="one_second",
+        duration=1.0,
+        fps=30,
+        tracks={
+            "root": np.column_stack((
+                np.linspace(0.0, 1.0, 30),
+                np.zeros(30),
+                np.zeros(30),
+                np.zeros(30),
+                np.zeros(30),
+                np.zeros(30),
+                np.ones(30),
+            )).astype(np.float32)
+        },
+        skeleton_hierarchy=[{"name": "root", "parent": None}],
+    )
+    baked = isolated_core.animation_baking.optimize_clip(
+        source, BakeSettings(resample_fps=60, loop_match=False)
+    )
+    assert baked.fps == 60
+    assert baked.tracks["root"].shape == (60, 7)
+    assert baked.duration == 1.0
+    assert baked.metadata["keyframe_reduction_applied"] is False
+
+
+def test_animation_retargeting_preserves_duration(isolated_core):
+    from engines.animation.retargeting import BoneMapping, RetargetConfig
+
+    source_skeleton = Skeleton(name="source", bones=[
+        {"name": "root", "parent": None, "pos": [0, 0, 0], "rot": [0, 0, 0, 1]}
+    ])
+    target_skeleton = Skeleton(
+        name="target",
+        bones=[{"name": "root", "parent": None, "pos": [0, 0, 0], "rot": [0, 0, 0, 1]}],
+        metadata={"fps": 60},
+    )
+    source_track = np.zeros((30, 7), dtype=np.float32)
+    source_track[:, 0] = np.linspace(0.0, 1.0, 30)
+    source_track[:, 6] = 1.0
+    clip = AnimationClip(
+        name="source_walk",
+        duration=1.0,
+        fps=30,
+        tracks={"root": source_track},
+        skeleton_hierarchy=[{"name": "root", "parent": None}],
+    )
+    result = isolated_core.animation_retargeting.retarget_animation(
+        clip,
+        source_skeleton,
+        target_skeleton,
+        RetargetConfig(
+            bone_mappings=[BoneMapping("root", "root")],
+            root_motion=False,
+            preserve_hip_height=False,
+            fps_match=True,
+        ),
+    )
+    assert result.fps == 60
+    assert result.duration == 1.0
+    assert result.tracks["root"].shape == (60, 7)
