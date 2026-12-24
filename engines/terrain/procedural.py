@@ -87,7 +87,7 @@ class ProceduralTerrain:
     def compute_normals(heightmap: np.ndarray) -> np.ndarray:
         data = np.asarray(heightmap, dtype=np.float32)
         gy, gx = np.gradient(data)
-        normals = np.stack((-gx, -gy, np.ones_like(data)), axis=-1)
+        normals = np.stack((-gx, np.ones_like(data), -gy), axis=-1)
         lengths = np.linalg.norm(normals, axis=-1, keepdims=True)
         return (normals / np.maximum(lengths, 1e-8)).astype(np.float32)
 
@@ -95,14 +95,18 @@ class ProceduralTerrain:
     def generate_splatmap(heightmap: np.ndarray, config: Any = None) -> np.ndarray:
         data = np.asarray(heightmap, dtype=np.float32)
         norm = (data - data.min()) / max(1e-8, float(data.max() - data.min()))
-        gy, gx = np.gradient(data)
-        slope = np.degrees(np.arctan(np.sqrt(gx * gx + gy * gy)))
+        world_w, world_d = getattr(config, "world_size", (float(data.shape[1]), float(data.shape[0])))
+        dx = float(world_w) / max(1, data.shape[1] - 1)
+        dz = float(world_d) / max(1, data.shape[0] - 1)
+        gy, gx = np.gradient(data, dz, dx)
+        slope = np.degrees(np.arctan(np.hypot(gx, gy)))
         # Rock, grass, dirt, sand. Soft masks are normalized per texel.
-        rock = np.clip((norm - 0.62) / 0.30, 0, 1) * np.clip(slope / 45.0, 0, 1)
-        sand = np.clip((0.24 - norm) / 0.24, 0, 1)
-        grass = np.clip(1.0 - np.abs(norm - 0.48) / 0.38, 0, 1) * np.clip(1.0 - slope / 65.0, 0, 1)
-        dirt = np.clip(1.0 - np.abs(norm - 0.40) / 0.48, 0, 1) * 0.45
-        weights = np.stack((rock, grass, dirt, sand), axis=-1).astype(np.float32)
+        rock = np.clip((norm - 0.58) / 0.34, 0, 1) * np.clip(slope / 35.0, 0, 1)
+        sand = np.clip((0.25 - norm) / 0.25, 0, 1)
+        grass = np.clip(1.0 - np.abs(norm - 0.48) / 0.40, 0, 1) * np.clip(1.0 - slope / 55.0, 0, 1)
+        dirt = np.clip(1.0 - np.abs(norm - 0.40) / 0.50, 0, 1) * 0.35
+        snow = np.clip((norm - 0.86) / 0.14, 0, 1)
+        weights = np.stack((rock, grass, dirt, sand, snow), axis=-1).astype(np.float32)
         total = weights.sum(axis=-1, keepdims=True)
         weights /= np.maximum(total, 1e-8)
         empty = total[..., 0] <= 1e-8
