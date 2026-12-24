@@ -39,10 +39,13 @@ class TerrainMesher:
         """Generate multiple LOD meshes from heightmap."""
         lod_meshes = []
 
-        for lod_level in range(config.lod_levels):
-            # Calculate subsampling factor
-            factor = 2 ** lod_level
+        for lod_level in range(max(1, int(config.lod_levels))):
+            # Preserve the terrain boundary at every LOD and stop before the
+            # sampled grid becomes too small to form triangles.
+            factor = min(2 ** lod_level, max(1, min(heightmap.shape) - 1))
             lod_heightmap = self._subsample_heightmap(heightmap, factor)
+            if min(lod_heightmap.shape) < 2:
+                break
 
             # Generate mesh
             mesh = self._generate_mesh(lod_heightmap, config, lod_level)
@@ -72,15 +75,15 @@ class TerrainMesher:
         if factor == 1:
             return heightmap
 
-        h, w = heightmap.shape
-        new_h, new_w = h // factor, w // factor
-
-        # Reshape and average
-        subsampled = heightmap[:new_h * factor, :new_w * factor]
-        subsampled = subsampled.reshape(new_h, factor, new_w, factor)
-        subsampled = subsampled.mean(axis=(1, 3))
-
-        return subsampled.astype(np.float32)
+        factor = max(1, int(factor))
+        # Strided sampling keeps the final row and column so all LODs span
+        # the same world-space bounds as the source terrain.
+        sampled = np.asarray(heightmap, dtype=np.float32)[::factor, ::factor]
+        if sampled.shape[0] < 2 or sampled.shape[1] < 2:
+            return np.asarray(heightmap, dtype=np.float32)
+        if sampled[-1, -1] != heightmap[-1, -1]:
+            sampled = np.concatenate((sampled, heightmap[-1:, ::factor]), axis=0) if sampled.shape[0] == 1 else sampled
+        return sampled.astype(np.float32)
 
     def _generate_mesh(self, heightmap: np.ndarray, config: Any, lod_level: int) -> Dict[str, np.ndarray]:
         """Generate a vectorized, Z-up terrain mesh (Blender/Unreal convention)."""
@@ -101,7 +104,8 @@ class TerrainMesher:
         b = grid[:-1, 1:].reshape(-1)
         c = grid[1:, 1:].reshape(-1)
         d = grid[1:, :-1].reshape(-1)
-        indices = np.vstack((np.column_stack((a, b, c)), np.column_stack((c, d, a)))).astype(np.uint32)
+        # Reverse the grid winding so face normals point upward (+Y).
+        indices = np.vstack((np.column_stack((a, c, b)), np.column_stack((c, a, d)))).astype(np.uint32)
         normals = self._compute_vertex_normals(vertices, indices, (h, w))
         return {"vertices": vertices, "indices": indices, "uvs": uvs, "normals": normals}
 
@@ -280,9 +284,9 @@ class TerrainMesher:
                 vertices=lod["vertices"],
                 faces=lod["indices"],
                 vertex_normals=lod["normals"],
-                vertex_attributes={"uv": lod["uvs"]},
                 process=False
             )
+            mesh.visual = trimesh.visual.TextureVisuals(uv=np.asarray(lod["uvs"], dtype=np.float32))
 
             # Add vertex colors if available
             if "vertex_colors" in lod and lod["vertex_colors"] is not None:
