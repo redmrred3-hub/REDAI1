@@ -428,6 +428,131 @@ class RedAICore:
         self.storage.save_checkpoint("last_optimization", result)
         return result
 
+    def rig_mesh(
+        self,
+        mesh_path: str | Path,
+        preset_name: str = "biped_simple",
+        skinning_method: str = "heat_diffusion",
+        max_influences: int = 4,
+        output_dir: Optional[str | Path] = None,
+    ) -> Dict[str, Any]:
+        """Create a CPU rig template and normalized skinning-weight bundle."""
+        src = Path(mesh_path).expanduser()
+        if not src.is_file():
+            raise FileNotFoundError(f"Mesh not found: {src}")
+        mesh = self.geometry.load_mesh(src)
+        skeleton = self.rigging.auto_rig(mesh, preset_name=preset_name)
+        weights = self.rigging.compute_skinning_weights(
+            mesh, skeleton, method=skinning_method, max_influences=max_influences
+        )
+        safe_name = self.files.sanitize_filename(src.stem, fallback="asset")
+        out_dir = Path(output_dir) if output_dir else self.config.path("exports_dir") / "Rigging" / safe_name
+        bundle = self.rigging.export_rig_bundle(skeleton, weights, out_dir)
+        blender_plan = self.rigging.create_rig_in_blender(skeleton, str(src), armature_name=skeleton.name)
+        plan_path = out_dir / "blender_rig_plan.json"
+        import json
+        plan_path.write_text(json.dumps(blender_plan, indent=2), encoding="utf-8")
+        result = {
+            "status": "rig_data_created",
+            "source_mesh": str(src),
+            "preset": preset_name,
+            "skinning_method": skinning_method,
+            "max_influences": int(max_influences),
+            "bundle": bundle,
+            "blender_plan": str(plan_path),
+            "live_blender_executed": False,
+        }
+        self.storage.save_checkpoint("last_rig", result)
+        return result
+
+    def generate_animation(
+        self,
+        mesh_path: str | Path,
+        preset_name: str = "biped_simple",
+        motion_type: str = "walk",
+        speed: float = 1.0,
+        skinning_method: str = "heat_diffusion",
+        max_influences: int = 4,
+        output_dir: Optional[str | Path] = None,
+    ) -> Dict[str, Any]:
+        """Generate rig/weights plus a procedural animation clip and Blender execution plan."""
+        src = Path(mesh_path).expanduser()
+        if not src.is_file():
+            raise FileNotFoundError(f"Mesh not found: {src}")
+        mesh = self.geometry.load_mesh(src)
+        skeleton = self.rigging.auto_rig(mesh, preset_name=preset_name)
+        weights = self.rigging.compute_skinning_weights(
+            mesh, skeleton, method=skinning_method, max_influences=max_influences
+        )
+        safe_name = self.files.sanitize_filename(src.stem, fallback="asset")
+        out_dir = Path(output_dir) if output_dir else self.config.path("exports_dir") / "Animation" / safe_name
+        out_dir.mkdir(parents=True, exist_ok=True)
+        rig_bundle = self.rigging.export_rig_bundle(skeleton, weights, out_dir / "Rig")
+
+        from engines.animation.procedural import MotionParameters
+        clip = self.procedural_animation.generate_locomotion(
+            skeleton, motion_type=motion_type, params=MotionParameters(speed=float(speed))
+        )
+        self.animation.register_skeleton(skeleton)
+        clip_id = self.animation.register_clip(clip)
+        self.animation.layers = [layer for layer in self.animation.layers if layer.name != "generated_preview"]
+        self.animation.create_layer("generated_preview", clip_id, weight=1.0)
+
+        clip_path = out_dir / f"{self.files.sanitize_filename(clip.name, fallback='animation')}.json"
+        clip_payload = self.animation_baking.export_for_engine(clip, format="unreal")
+        import json
+        clip_path.write_text(json.dumps(clip_payload, indent=2), encoding="utf-8")
+
+        self.animation_preview.load_skeleton(skeleton)
+        self.animation_preview.load_clip(clip)
+        preview_path = out_dir / "animation_preview.json"
+        self.animation_preview.export_preview_data(preview_path)
+
+        rig_operations = self.rigging.create_rig_in_blender(
+            skeleton, str(src), armature_name=skeleton.name
+        )["operations"]
+        frame_end = max(2, clip.num_frames())
+        rig_operations.extend([
+            {
+                "action": "animate_object",
+                "params": {
+                    "target": skeleton.name,
+                    "preset": motion_type,
+                    "frame_start": 1,
+                    "frame_end": frame_end,
+                    "fps": clip.fps,
+                },
+            },
+            {
+                "action": "bake_animation",
+                "params": {
+                    "target": skeleton.name,
+                    "frame_start": 1,
+                    "frame_end": frame_end,
+                },
+            },
+        ])
+        plan_path = out_dir / "blender_animation_plan.json"
+        plan_path.write_text(json.dumps({"operations": rig_operations}, indent=2), encoding="utf-8")
+
+        result = {
+            "status": "animation_data_created",
+            "source_mesh": str(src),
+            "preset": preset_name,
+            "motion_type": motion_type,
+            "speed": float(speed),
+            "rig_bundle": rig_bundle,
+            "animation_clip": str(clip_path),
+            "preview_data": str(preview_path),
+            "blender_plan": str(plan_path),
+            "duration_seconds": float(clip.duration),
+            "fps": int(clip.fps),
+            "frames": int(clip.num_frames()),
+            "live_blender_executed": False,
+        }
+        self.storage.save_checkpoint("last_animation", result)
+        return result
+
     def run_asset_pipeline(
         self,
         prompt: str = "",
