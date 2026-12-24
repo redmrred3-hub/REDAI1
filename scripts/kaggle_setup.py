@@ -59,6 +59,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Prepare RED AI runtime on Kaggle or local machine.")
     parser.add_argument("--install-deps", action="store_true", help="Install compatible Python dependencies without touching torch.")
     parser.add_argument("--skip-hunyuan-clone", action="store_true", help="Skip cloning Tencent-Hunyuan/Hunyuan3D-2.1 source.")
+    parser.add_argument("--skip-preflight", action="store_true", help="Skip the Kaggle preflight when it has already been run by the bootstrap.")
     args = parser.parse_args()
 
     cfg = ConfigManager()
@@ -66,7 +67,7 @@ def main() -> int:
 
     # On Kaggle, confirm CUDA and the mounted shape checkpoint before any
     # package installation or source checkout.
-    if cfg.environment == "kaggle":
+    if cfg.environment == "kaggle" and not args.skip_preflight:
         run([sys.executable, str(ROOT / "scripts" / "kaggle_preflight.py")], cwd=ROOT)
 
     if args.install_deps:
