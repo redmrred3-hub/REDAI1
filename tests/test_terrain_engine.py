@@ -4,10 +4,12 @@ from pathlib import Path
 import numpy as np
 import trimesh
 
+from engines.terrain.engine import TerrainConfig
+
 
 def _small_terrain(core, seed=123):
     return core.terrain.generate_terrain(
-        config=__import__("engines.terrain.engine", fromlist=["TerrainConfig"]).TerrainConfig(
+        config=TerrainConfig(
             size=(32, 32),
             world_size=(240.0, 180.0),
             min_height=0.0,
