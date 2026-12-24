@@ -45,3 +45,12 @@ The build now also contains the following CPU-side subsystems and Studio/API ent
 ## Verification boundary for the integrated subsystems
 
 The new code and regression tests are committed, but they have **not yet been executed** in the user's Kaggle or local environment. The GitHub Actions workflow is configured to run the CPU regression suites on relevant pushes and pull requests; its result must be checked before treating those suites as passed. Hunyuan GPU inference, Blender bridge execution, and Unreal Editor import remain separate runtime verification gates.
+
+## Latest build fixes (2026-12-24)
+
+- Fixed an undefined deterministic-seed variable in mountain, swamp, and plains terrain prompt presets; forest now shares the same stable seed calculation.
+- Added a regression test covering stable biome prompt seeds.
+- Split GitHub CPU regression into three parallel suites (core/engines, terrain/animation/Blender-Unreal validation, browser/integration/library).
+- Corrected GitHub Actions matrix expressions after inspecting the workflow definition.
+- The complete regression workflow is currently running. Earlier terrain/animation CI passed, but the full suite has not yet completed successfully.
+- Hunyuan GPU inference and live Blender execution remain unverified because those runtimes are not attached to this GitHub session.
