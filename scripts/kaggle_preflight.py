@@ -114,8 +114,8 @@ def inspect() -> dict[str, Any]:
             "total_gib": round(usage.total / (1024 ** 3), 2),
         },
         "dataset_roots_checked": [str(p) for p in roots],
-        "shape_checkpoint_candidates": [str(p) for p in (shape_weights or weights)[:10]],
-        "config_candidates": [str(p) for p in (shape_configs or configs)[:10]],
+        "shape_checkpoint_candidates": [str(p) for p in shape_weights[:10]],
+        "config_candidates": [str(p) for p in shape_configs[:10]],
     }
 
 
