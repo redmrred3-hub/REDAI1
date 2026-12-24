@@ -544,6 +544,82 @@ def build_gradio_interface():
         except Exception as exc:
             raise gr.Error(f"{type(exc).__name__}: {exc}")
 
+    def _run_optimization(mesh_file, target_faces: int):
+        target = _resolve_file(mesh_file) or core.understanding.context.active_mesh_path
+        if not target:
+            raise gr.Error("Generate or select a 3D model first.")
+        try:
+            res = core.optimize_mesh(mesh_path=target, target_faces=int(target_faces))
+            card = _render_result_card(
+                "Mesh Optimization",
+                [
+                    ("Faces", f"{res['before']['faces']} -> {res['after']['faces']}"),
+                    ("Reduction", f"{res['face_reduction_percent']}%"),
+                    ("UVMap", "Ready" if res["uvs_present"] else "Missing"),
+                    ("Output", Path(res["output"]).name),
+                ],
+                note="A decimation skip is reported rather than silently damaging the mesh.",
+            )
+            return res["output"], res["output"], card, json.dumps(res, indent=2)
+        except Exception as exc:
+            raise gr.Error(f"{type(exc).__name__}: {exc}")
+
+    def _run_terrain(prompt: str, resolution: int, seed: int, world_size: int):
+        try:
+            res = core.generate_terrain(
+                prompt=prompt,
+                config={
+                    "size": [int(resolution), int(resolution)],
+                    "seed": int(seed),
+                    "world_size": [float(world_size), float(world_size)],
+                    "erosion_iterations": 12000,
+                },
+            )
+            heightmap = (res.get("exports", {}).get("heightmap") or [None])[0]
+            card = _render_result_card(
+                "Terrain Generated",
+                [
+                    ("Resolution", res["terrain"]["dimensions"]),
+                    ("Height range", str(res["terrain"]["height_range"])),
+                    ("LOD levels", res["terrain"]["lod_levels"]),
+                    ("Output", Path(res["output_dir"]).name),
+                ],
+            )
+            return heightmap, card, json.dumps(res, indent=2)
+        except Exception as exc:
+            raise gr.Error(f"{type(exc).__name__}: {exc}")
+
+    def _run_full_pipeline(prompt: str, image_file, mesh_file, allow_fallback: bool,
+                           do_material: bool, do_optimize: bool, do_unreal: bool,
+                           target_faces: int, texture_res: int):
+        image_target = _resolve_file(image_file)
+        mesh_target = _resolve_file(mesh_file)
+        try:
+            res = core.run_asset_pipeline(
+                prompt=prompt or "",
+                image_path=image_target,
+                mesh_path=mesh_target,
+                allow_procedural_fallback=bool(allow_fallback),
+                apply_material=bool(do_material),
+                optimize_mesh=bool(do_optimize),
+                target_faces=int(target_faces),
+                prepare_unreal=bool(do_unreal),
+                texture_resolution=int(texture_res),
+            )
+            card = _render_result_card(
+                "RED AI Pipeline",
+                [
+                    ("Status", res["status"]),
+                    ("Final GLB", Path(res["final_mesh"]).name),
+                    ("Stages", ", ".join(res["stages"].keys())),
+                    ("Unreal", "Prepared" if "unreal_export" in res["stages"] else "Skipped"),
+                ],
+                note="This builds the requested artifacts; live GPU/Blender execution is verified separately.",
+            )
+            return res["final_mesh"], res["final_mesh"], card, json.dumps(res, indent=2)
+        except Exception as exc:
+            raise gr.Error(f"{type(exc).__name__}: {exc}")
+
     def _unreal_prep(mesh_file, name: str, cm_scale: bool):
         target = _resolve_file(mesh_file) or core.understanding.context.active_mesh_path
         if not target:
@@ -936,6 +1012,78 @@ def build_gradio_interface():
                     [s_card, s_out, hero_banner],
                 )
                 s_bkp_btn.click(_create_backup, outputs=[s_bkp_file, s_card])
+
+            with gr.Tab("Complete Pipeline", id="pipeline"):
+                gr.Markdown("Run the full asset path from prompt, reference image, or existing mesh through geometry, PBR, optimization, and Unreal preparation.")
+                with gr.Row():
+                    with gr.Column(scale=2):
+                        p_prompt = gr.Textbox(label="Asset description", lines=3, placeholder="Describe the asset to create, or leave blank when using an image or mesh.")
+                        p_image = _file_box("Reference Image (optional)")
+                        p_mesh = _file_box("Existing Mesh (optional)")
+                        p_fallback = gr.Checkbox(value=True, label="Allow procedural fallback if neural generation is unavailable")
+                    with gr.Column(scale=1):
+                        p_material = gr.Checkbox(value=True, label="Generate PBR materials")
+                        p_optimize = gr.Checkbox(value=True, label="Optimize mesh")
+                        p_unreal = gr.Checkbox(value=True, label="Prepare Unreal Engine 5.8 bundle")
+                        p_faces = gr.Number(value=100000, precision=0, label="Target face count")
+                        p_texture_res = gr.Radio([256, 512, 1024, 2048], value=512, label="Texture resolution")
+                p_run = gr.Button("Run Complete RED AI Pipeline", variant="primary")
+                p_file = _file_box("Final GLB")
+                p_card = gr.HTML()
+                p_preview = _file_box("Final Mesh Path", interactive=False)
+                with gr.Accordion("Pipeline Report", open=False):
+                    p_report = gr.Code(label="Pipeline JSON", language="json")
+                p_run.click(
+                    _run_full_pipeline,
+                    [p_prompt, p_image, p_mesh, p_fallback, p_material, p_optimize, p_unreal, p_faces, p_texture_res],
+                    [p_file, p_preview, p_card, p_report],
+                )
+
+            with gr.Tab("Terrain Studio", id="terrain"):
+                gr.Markdown("Generate deterministic heightfields, biome maps, LOD meshes, instance manifests, and collision meshes.")
+                with gr.Row():
+                    t_prompt = gr.Textbox(label="Terrain description", lines=2, placeholder="Mountain valley, desert dunes, dense forest, coastal island...")
+                    t_resolution = gr.Radio([128, 256, 512], value=256, label="Heightmap resolution")
+                with gr.Row():
+                    t_seed = gr.Number(value=42, precision=0, label="Seed")
+                    t_world = gr.Number(value=1000, precision=0, label="World width/depth (meters)")
+                    t_run = gr.Button("Generate Terrain Package", variant="primary")
+                t_image = gr.Image(label="Generated Heightmap", type="filepath")
+                t_card = gr.HTML()
+                with gr.Accordion("Terrain Export Report", open=False):
+                    t_report = gr.Code(label="Terrain JSON", language="json")
+                t_run.click(_run_terrain, [t_prompt, t_resolution, t_seed, t_world], [t_image, t_card, t_report])
+
+            with gr.Tab("Optimization", id="optimization"):
+                gr.Markdown("Repair topology, generate UVs, and request quadric mesh reduction. If no supported decimator is available, RED AI preserves the original topology and reports why.")
+                with gr.Row():
+                    o_mesh = _file_box("Mesh to Optimize")
+                    o_faces = gr.Number(value=100000, precision=0, label="Target faces")
+                    o_run = gr.Button("Optimize Mesh", variant="primary")
+                o_file = _file_box("Optimized GLB")
+                o_card = gr.HTML()
+                with gr.Accordion("Optimization Report", open=False):
+                    o_report = gr.Code(label="Optimization JSON", language="json")
+                o_run.click(_run_optimization, [o_mesh, o_faces], [o_file, o_file, o_card, o_report])
+
+            with gr.Tab("Animation & Rigging", id="animation"):
+                gr.Markdown("Animation presets and rig templates are available in RED AI. Actual armature creation, automatic weights, animation baking, and animated export run through the connected Blender bridge.")
+                try:
+                    animation_catalog = {
+                        "rig_presets": core.rigging.list_presets(),
+                        "animation_presets": core.procedural_animation.library.list_animations(),
+                    }
+                except Exception as exc:
+                    animation_catalog = {"status": f"Catalog unavailable: {exc}"}
+                gr.JSON(value=animation_catalog, label="Rig and Animation Catalog")
+                a_prompt = gr.Textbox(label="Animation or rigging instruction", lines=2, value="Create a biped armature, apply automatic weights, add a walk cycle, and prepare animation for export.")
+                a_live = gr.Checkbox(value=False, label="Execute through connected Blender bridge")
+                a_confirm = gr.Checkbox(value=False, label="Confirm destructive operations (only required for destructive scene edits)")
+                a_run = gr.Button("Build Animation Plan", variant="primary")
+                a_card = gr.HTML()
+                a_bundle = _file_box("Animation Instruction Bundle", interactive=False)
+                a_report = gr.Code(label="Animation Plan JSON", language="json")
+                a_run.click(_blender_run, [a_prompt, a_live, a_confirm], [a_card, a_bundle, a_report])
 
             with gr.Tab("GPU Monitor"):
                 with gr.Row():
