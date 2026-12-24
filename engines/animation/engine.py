@@ -136,7 +136,10 @@ class AnimationEngine:
         num_bones = len(skeleton.bones)
         result_pos = np.zeros((num_bones, 3), dtype=np.float32)
         result_rot = np.zeros((num_bones, 4), dtype=np.float32)
-        result_rot[:, 3] = 1.0
+        for bone_idx, bone in enumerate(skeleton.bones):
+            bind_rot = np.asarray(bone.get("bind_rot", [0, 0, 0, 1]), dtype=np.float32)
+            bind_norm = float(np.linalg.norm(bind_rot))
+            result_rot[bone_idx] = bind_rot / max(bind_norm, 1e-8)
         accumulated_pos = np.zeros((num_bones, 3), dtype=np.float32)
         additive_pos = np.zeros((num_bones, 3), dtype=np.float32)
         additive_rot = np.zeros((num_bones, 4), dtype=np.float32)
@@ -184,18 +187,22 @@ class AnimationEngine:
                         self._slerp(np.array([0, 0, 0, 1], dtype=np.float32), additive_delta, float(layer.weight)),
                     )
                 else:
-                    weight = float(layer.weight)
+                    weight = float(np.clip(layer.weight, 0.0, 1.0))
                     accumulated_pos[bone_idx] += pos * weight
-                    next_weight = total_weights[bone_idx] + weight
-                    blend = weight / max(next_weight, 1e-8)
+                    prior_weight = total_weights[bone_idx]
+                    blend = weight if prior_weight <= 0 else weight / (prior_weight + weight)
                     result_rot[bone_idx] = self._slerp(result_rot[bone_idx], rot, blend)
-                    total_weights[bone_idx] = next_weight
+                    total_weights[bone_idx] = prior_weight + weight
 
         for bone_idx, bone in enumerate(skeleton.bones):
             bind_pos = np.asarray(bone.get("bind_pos", bone.get("pos", [0, 0, 0])), dtype=np.float32)
             bind_rot = np.asarray(bone.get("bind_rot", [0, 0, 0, 1]), dtype=np.float32)
             if total_weights[bone_idx] > 0:
-                result_pos[bone_idx] = accumulated_pos[bone_idx] / total_weights[bone_idx] + additive_pos[bone_idx]
+                weight_sum = float(total_weights[bone_idx])
+                if weight_sum < 1.0:
+                    result_pos[bone_idx] = accumulated_pos[bone_idx] + bind_pos * (1.0 - weight_sum) + additive_pos[bone_idx]
+                else:
+                    result_pos[bone_idx] = accumulated_pos[bone_idx] / weight_sum + additive_pos[bone_idx]
             else:
                 result_pos[bone_idx] = bind_pos + additive_pos[bone_idx]
                 result_rot[bone_idx] = bind_rot
