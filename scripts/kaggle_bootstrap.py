@@ -1,0 +1,63 @@
+"""Safe Kaggle checkout and optional dependency setup for RED AI.
+
+The repository checkout is kept separate from generated outputs. Existing user
+files are never reset, cleaned, or deleted by this script.
+"""
+from __future__ import annotations
+
+import argparse
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+REPO_URL = "https://github.com/redmrred3-hub/REDAI1.git"
+DEFAULT_DIR = Path("/kaggle/working/REDAI1")
+
+
+def run(args: list[str], cwd: Path | None = None) -> None:
+    print("+", " ".join(args))
+    subprocess.run(args, cwd=str(cwd) if cwd else None, check=True)
+
+
+def checkout(repo_dir: Path) -> Path:
+    if not (repo_dir / ".git").exists():
+        if repo_dir.exists() and any(repo_dir.iterdir()):
+            raise RuntimeError(
+                f"{repo_dir} exists and is not a Git checkout. Choose a new --repo-dir; "
+                "the script will not overwrite or delete existing files."
+            )
+        repo_dir.parent.mkdir(parents=True, exist_ok=True)
+        run(["git", "clone", "--branch", "main", REPO_URL, str(repo_dir)])
+    else:
+        run(["git", "fetch", "origin", "main"], cwd=repo_dir)
+        run(["git", "pull", "--ff-only", "origin", "main"], cwd=repo_dir)
+    return repo_dir.resolve()
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--repo-dir", type=Path, default=DEFAULT_DIR)
+    parser.add_argument("--install-deps", action="store_true")
+    args = parser.parse_args()
+
+    root = checkout(args.repo_dir)
+    os.chdir(root)
+    if str(root) not in sys.path:
+        sys.path.insert(0, str(root))
+
+    print(f"\nRED AI checkout: {root}")
+    print("Generated assets should be written outside the Git checkout, e.g. /kaggle/working/redai_outputs.")
+    if args.install_deps:
+        req = root / "requirements-kaggle.txt"
+        if not req.is_file():
+            raise FileNotFoundError(req)
+        # The Kaggle CUDA PyTorch installation is intentionally preserved.
+        run([sys.executable, "-m", "pip", "install", "-r", str(req)])
+
+    run([sys.executable, str(root / "scripts" / "kaggle_preflight.py")], cwd=root)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
