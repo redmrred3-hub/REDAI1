@@ -53,6 +53,7 @@ class Skeleton:
     name: str
     bones: List[Dict[str, Any]]  # [{name, parent, bind_pose, ...}]
     bone_map: Dict[str, int] = field(default_factory=dict)  # name -> index
+    metadata: Dict[str, Any] = field(default_factory=dict)
 
     def __post_init__(self):
         self.bone_map = {b["name"]: i for i, b in enumerate(self.bones)}
