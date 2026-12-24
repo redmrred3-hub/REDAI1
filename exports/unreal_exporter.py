@@ -100,9 +100,19 @@ class UnrealExporter:
             except Exception:
                 pass
 
+        # Detect an existing base-color texture so the optional PBR pass does
+        # not overwrite a material that is already textured.
+        visual = getattr(mesh, "visual", None)
+        material = getattr(visual, "material", None)
+        has_albedo_texture = (
+            getattr(material, "baseColorTexture", None) is not None
+            or getattr(material, "image", None) is not None
+            or getattr(visual, "image", None) is not None
+        )
+
         # Copy any generated/baked textures cleanly into Materials/ for UE 5.8 bundle completeness
         copied_textures: Dict[str, str] = {}
-        if apply_pbr_if_untextured:
+        if apply_pbr_if_untextured and not has_albedo_texture:
             material_input = src
             scaled_source = None
             if scale_to_centimeters:
@@ -134,7 +144,11 @@ class UnrealExporter:
             }
         else:
             geom.export_mesh(export_mesh_obj, glb_path, fmt="glb")
-            material_info = {"material_name": self.normalize_asset_name("Default", "material"), "textures": {}}
+            material_info = {
+                "material_name": self.normalize_asset_name("Existing" if has_albedo_texture else "Default", "material"),
+                "textures": {},
+                "existing_albedo_texture_preserved": bool(has_albedo_texture),
+            }
 
         geom.export_mesh(export_mesh_obj, obj_path, fmt="obj")
 
