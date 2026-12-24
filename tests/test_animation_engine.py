@@ -89,3 +89,27 @@ def test_procedural_locomotion_has_nonzero_frame_count(isolated_core):
     )
     assert clip.num_frames() >= 2
     assert clip.tracks["root"].shape == (clip.num_frames(), 7)
+
+
+def test_rigging_weights_and_exports_are_valid_json(isolated_core, tmp_path):
+    import json
+    import trimesh
+
+    mesh = trimesh.creation.icosphere(subdivisions=1, radius=1.0)
+    skeleton = isolated_core.rigging.auto_rig(mesh, preset_name="biped_simple")
+    weights = isolated_core.rigging.compute_skinning_weights(
+        mesh, skeleton, method="heat_diffusion", max_influences=4
+    )
+    matrix = np.column_stack([weights[bone["name"]] for bone in skeleton.bones])
+    assert np.allclose(matrix.sum(axis=1), 1.0, atol=1e-5)
+    assert np.all(np.count_nonzero(matrix, axis=1) <= 4)
+
+    rig_path = tmp_path / "rig" / "skeleton_weights.json"
+    report = isolated_core.rigging.export_rig_data(skeleton, weights, rig_path)
+    assert rig_path.is_file()
+    payload = json.loads(rig_path.read_text(encoding="utf-8"))
+    assert len(payload["skeleton"]["bones"]) == len(skeleton.bones)
+    assert report["format"] == "json"
+
+    operations = isolated_core.rigging.create_rig_in_blender(skeleton, str(tmp_path / "mesh.glb"))
+    json.dumps(operations)
