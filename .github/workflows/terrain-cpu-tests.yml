@@ -26,6 +26,10 @@ on:
       - "requirements.txt"
       - ".github/workflows/terrain-cpu-tests.yml"
 
+concurrency:
+  group: red-ai-cpu-regression-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   cpu-regression:
     runs-on: ubuntu-latest
