@@ -33,7 +33,13 @@ class TerrainCollision:
             return None
         reduction = float(np.clip(config.simplification, 0.0, 0.95))
         step = 1 if reduction <= 0 else max(1, int(np.ceil(1.0 / np.sqrt(1.0 - reduction))))
-        sampled = heightmap[::step, ::step]
+        rows = np.arange(0, heightmap.shape[0], step, dtype=np.int64)
+        cols = np.arange(0, heightmap.shape[1], step, dtype=np.int64)
+        if rows[-1] != heightmap.shape[0] - 1:
+            rows = np.append(rows, heightmap.shape[0] - 1)
+        if cols[-1] != heightmap.shape[1] - 1:
+            cols = np.append(cols, heightmap.shape[1] - 1)
+        sampled = heightmap[np.ix_(rows, cols)]
         h, w = sampled.shape
         world_w, world_d = map(float, config.world_size)
         xs = np.linspace(-world_w / 2, world_w / 2, w, dtype=np.float32)
