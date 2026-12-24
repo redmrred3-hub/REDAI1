@@ -260,8 +260,8 @@ class TerrainInstancing:
             scale = self._rng.uniform(2.0, 8.0)
 
             pos = np.array([float(x) / max(1, heightmap.shape[1] - 1) * config.world_size[0] - config.world_size[0] / 2,
-                           float(height),
-                           float(z) / max(1, heightmap.shape[0] - 1) * config.world_size[1] - config.world_size[1] / 2])
+                           float(z) / max(1, heightmap.shape[0] - 1) * config.world_size[1] - config.world_size[1] / 2,
+                           float(height)])
 
             instance = Instance(
                 name=f"tree_{len(instances)}",
