@@ -227,8 +227,9 @@ class RetargetingEngine:
 
         # Determine target FPS and duration
         target_fps = target_skeleton.metadata.get("fps", source_clip.fps) if config.fps_match else source_clip.fps
-        target_duration = source_clip.duration * (source_clip.fps / target_fps) if config.fps_match else source_clip.duration
-        target_frames = int(target_duration * target_fps)
+        # Retargeting changes sampling rate, not the animation's real-time duration.
+        target_duration = float(source_clip.duration)
+        target_frames = max(1, int(round(target_duration * target_fps)))
 
         # Create new tracks for target skeleton
         new_tracks = {}
@@ -397,15 +398,17 @@ class RetargetingEngine:
         if src_fps == dst_fps:
             return track
 
-        src_duration = len(track) / src_fps
-        dst_frames = int(src_duration * dst_fps)
+        if len(track) <= 1:
+            return np.asarray(track, dtype=np.float32).copy()
+        src_duration = len(track) / float(src_fps)
+        dst_frames = max(1, int(round(src_duration * dst_fps)))
 
         if dst_frames == len(track):
-            return track
+            return np.asarray(track, dtype=np.float32).copy()
 
         new_track = np.zeros((dst_frames, 7), dtype=np.float32)
-        src_times = np.arange(len(track)) / src_fps
-        dst_times = np.arange(dst_frames) / dst_fps
+        src_times = np.arange(len(track), dtype=np.float64) / src_fps
+        dst_times = np.minimum(np.arange(dst_frames, dtype=np.float64) / dst_fps, src_times[-1])
 
         for ch in range(7):
             if ch < 3:  # Position - linear
@@ -421,21 +424,20 @@ class RetargetingEngine:
         return new_track
 
     def _slerp_interpolate(self, dst_times: np.ndarray, src_times: np.ndarray, src_quats: np.ndarray) -> np.ndarray:
-        """SLERP interpolate quaternions."""
+        """Interpolate quaternion tracks using SciPy's Slerp implementation."""
+        if len(src_quats) == 1:
+            return np.repeat(np.asarray(src_quats, dtype=np.float32), len(dst_times), axis=0)
         try:
-            from scipy.spatial.transform import Rotation as R
-            from scipy.interpolate import interp1d
-
-            rots = R.from_quat(src_quats[:, [0, 1, 2, 3]])
-            slerp = R.from_slerp(src_times, rots)
-            interp_rots = slerp(dst_times)
-            return interp_rots.as_quat()
-        except ImportError:
+            from scipy.spatial.transform import Rotation, Slerp
+            rotations = Rotation.from_quat(np.asarray(src_quats, dtype=np.float64))
+            interpolator = Slerp(np.asarray(src_times, dtype=np.float64), rotations)
+            return interpolator(np.asarray(dst_times, dtype=np.float64)).as_quat().astype(np.float32)
+        except Exception:
             result = np.zeros((len(dst_times), 4), dtype=np.float32)
-            for ch in range(4):
-                result[:, ch] = np.interp(dst_times, src_times, src_quats[:, ch])
-            norms = np.linalg.norm(result, axis=1, keepdims=True)
-            return result / np.maximum(norms, 1e-8)
+            for channel in range(4):
+                result[:, channel] = np.interp(dst_times, src_times, src_quats[:, channel])
+            lengths = np.linalg.norm(result, axis=1, keepdims=True)
+            return result / np.maximum(lengths, 1e-8)
 
     def _quat_multiply(self, q1: np.ndarray, q2: np.ndarray) -> np.ndarray:
         w1, x1, y1, z1 = q1[3], q1[0], q1[1], q1[2]
