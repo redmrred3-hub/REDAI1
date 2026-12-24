@@ -132,8 +132,11 @@ def main() -> int:
         print("\nBLOCKER: CUDA is unavailable. Select a Kaggle GPU accelerator; do not install CPU-only torch over the Kaggle runtime.")
         return 3
     if not report["shape_checkpoint_candidates"]:
-        print("\nBLOCKER: Hunyuan3D shape checkpoint was not found under /kaggle/input.")
+        print("\nBLOCKER: Hunyuan3D DiT shape checkpoint was not found under /kaggle/input (a VAE-only file is not sufficient).")
         return 4
+    if not report["config_candidates"]:
+        print("\nBLOCKER: Hunyuan3D DiT shape config was not found under /kaggle/input.")
+        return 5
     print("\nPREFLIGHT: CUDA and at least one checkpoint candidate detected. Full model compatibility is not yet proven.")
     return 0
 
