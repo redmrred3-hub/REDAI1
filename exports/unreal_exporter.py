@@ -103,12 +103,23 @@ class UnrealExporter:
         # Copy any generated/baked textures cleanly into Materials/ for UE 5.8 bundle completeness
         copied_textures: Dict[str, str] = {}
         if apply_pbr_if_untextured:
-            tex_res = self.core.texture.apply_material(
-                mesh_path=src,
-                output_path=glb_path,
-                prefer_hunyuan_paint=False,
-                bake_mesh_maps=True,
-            )
+            material_input = src
+            scaled_source = None
+            if scale_to_centimeters:
+                scaled_source = meshes_dir / f".{ue_name}_scaled_source.glb"
+                geom.export_mesh(export_mesh_obj, scaled_source, fmt="glb")
+                material_input = scaled_source
+            try:
+                tex_res = self.core.texture.apply_material(
+                    mesh_path=material_input,
+                    output_path=glb_path,
+                    prefer_hunyuan_paint=False,
+                    bake_mesh_maps=True,
+                    use_blender_bridge=False,
+                )
+            finally:
+                if scaled_source is not None:
+                    scaled_source.unlink(missing_ok=True)
             for tkey, tpath in (tex_res.get("texture_maps") or {}).items():
                 tp = Path(str(tpath))
                 if tp.is_file():
@@ -121,8 +132,6 @@ class UnrealExporter:
                 "baked_ao_curvature": bool(tex_res.get("baked_ao_curvature", False)),
                 "textures": copied_textures or tex_res["texture_maps"],
             }
-            if scale_to_centimeters:
-                geom.export_mesh(export_mesh_obj, glb_path, fmt="glb")
         else:
             geom.export_mesh(export_mesh_obj, glb_path, fmt="glb")
             material_info = {"material_name": self.normalize_asset_name("Default", "material"), "textures": {}}
@@ -132,8 +141,15 @@ class UnrealExporter:
         # Attempt real FBX export via Blender 5.1 if connected or installed
         fbx_path = meshes_dir / f"{ue_name}.fbx"
         fbx_status: Dict[str, Any] = {"exported": False, "path": None, "reason": None, "animations_included": has_animation}
-        blender_ctrl = self.core.blender_controller
-        if blender_ctrl.client.ping(connect_timeout=1.0) is not None:
+        try:
+            blender_ctrl = self.core.blender_controller
+            bridge_connected = blender_ctrl.client.ping(connect_timeout=1.0) is not None
+        except Exception as exc:
+            blender_ctrl = None
+            bridge_connected = False
+            fbx_status["reason"] = f"Blender bridge unavailable: {type(exc).__name__}: {exc}"
+
+        if bridge_connected and blender_ctrl is not None:
             try:
                 blender_ctrl.execute_batch(
                     [
@@ -143,13 +159,15 @@ class UnrealExporter:
                     ]
                 )
                 if fbx_path.is_file() and fbx_path.stat().st_size > 0:
-                    fbx_status = {"exported": True, "path": str(fbx_path), "reason": "Exported via Blender 5.1 FBX bridge (with animation support)", "animations_included": has_animation}
+                    fbx_status = {"exported": True, "path": str(fbx_path), "reason": "Exported via Blender FBX bridge.", "animations_included": has_animation}
+                else:
+                    fbx_status["reason"] = "Blender bridge responded but no FBX file was created."
             except Exception as exc:
-                fbx_status["reason"] = f"Blender FBX export failed: {exc}"
-        else:
+                fbx_status["reason"] = f"Blender FBX export failed: {type(exc).__name__}: {exc}"
+        elif not fbx_status["reason"]:
             fbx_status["reason"] = (
-                "Blender 5.1 bridge not connected in this session; GLB & OBJ exported. "
-                "Use GLB directly in UE 5.8 Interchange or run Blender bridge for FBX."
+                "Blender bridge not connected in this session; GLB & OBJ exported. "
+                "Use GLB directly in UE 5.8 Interchange or connect Blender for FBX."
             )
 
         report = {
