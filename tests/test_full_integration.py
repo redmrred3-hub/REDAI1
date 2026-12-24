@@ -9,7 +9,7 @@ def test_full_red_ai_pipeline_end_to_end(isolated_core):
     isolated_core.config.set("texture.default_texture_resolution", 128)
     # 1. User enters natural language request -> Stage 2 Understanding + Stage 3 Text-to-3D fallback
     cmd_res = isolated_core.execute_command(
-        prompt="Generate a realistic abandoned building 4m x 4m x 3m",
+        prompt="Generate a simple concrete block 1m x 1m x 1m",
         allow_procedural_fallback=True,
     )
     assert cmd_res["plan"]["task_type"] == "text_to_3d"
