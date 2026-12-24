@@ -334,18 +334,20 @@ class RiggingEngine:
         """
         requested_preset = skeleton.name.removesuffix("_rig").lower()
         blender_preset = "biped_simple" if requested_preset == "biped_simple" else "spine_chain"
-        operation = {
-            "action": "create_armature",
-            "params": {
-                "target": str(mesh_path),
-                "name": str(armature_name),
-                "preset": blender_preset,
-                "bones_count": max(2, min(16, len(skeleton.bones))),
-                "bind_weights": "AUTOMATIC",
+        operations = [
+            {"action": "import_asset", "params": {"filepath": str(mesh_path)}},
+            {
+                "action": "create_armature",
+                "params": {
+                    "name": str(armature_name),
+                    "preset": blender_preset,
+                    "bones_count": max(2, min(16, len(skeleton.bones))),
+                    "bind_weights": "AUTOMATIC",
+                },
             },
-        }
+        ]
         return {
-            "operations": [operation],
+            "operations": operations,
             "armature_name": armature_name,
             "bone_count": len(skeleton.bones),
             "blender_preset": blender_preset,
