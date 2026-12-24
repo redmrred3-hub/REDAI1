@@ -9,7 +9,7 @@ def test_fastapi_studio_endpoints(isolated_core):
     app = create_app(core_instance=isolated_core)
     client = TestClient(app)
 
-    # Index HTML renders dark RED AI studio
+    # Index HTML renders the RED AI Studio
     r = client.get("/")
     assert r.status_code == 200
     assert "RED AI" in r.text
