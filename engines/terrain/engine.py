@@ -47,7 +47,7 @@ class TerrainConfig:
 
     # Texturing
     texture_resolution: int = 2048
-    splat_layers: int = 4
+    splat_layers: int = 5
     detail_texture_scale: float = 50.0
 
     # Instancing
@@ -110,6 +110,8 @@ class TerrainEngine:
             raise ValidationError("Terrain max_height must exceed min_height.", code="INVALID_TERRAIN_RANGE")
         if int(config.lod_levels) < 1 or int(config.lod_levels) > 12:
             raise ValidationError("Terrain lod_levels must be between 1 and 12.", code="INVALID_LOD_LEVELS")
+        if int(config.splat_layers) != 5:
+            raise ValidationError("The current biome texturing pipeline requires exactly five splat layers.", code="INVALID_SPLAT_LAYER_COUNT")
 
         # 1. Generate deterministic heightmap and apply bounded erosion.
         heightmap = self.procedural.generate_heightmap(config)
