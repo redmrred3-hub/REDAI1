@@ -67,10 +67,9 @@ class ConfigManager:
         if cfg_ws:
             return Path(cfg_ws).resolve()
         if self.environment == "kaggle":
-            kaggle_ws = Path("/kaggle/working/RED_AI_CORE")
-            if REPO_ROOT.as_posix().startswith("/kaggle/working"):
-                return REPO_ROOT
-            return kaggle_ws
+            # Keep generated assets, checkpoints, and cloned model source outside
+            # the Git checkout so Kaggle outputs cannot dirty the repository.
+            return Path("/kaggle/working/RED_AI_CORE")
         return REPO_ROOT
 
     def _apply_runtime_resolution(self, raw: Dict[str, Any]) -> Dict[str, Any]:
