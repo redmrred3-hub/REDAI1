@@ -148,7 +148,7 @@ class TerrainInstancing:
                 s_z = min(s_z, splatmap.shape[0] - 1)
                 material_weights = splatmap[s_z, s_x]
                 material_idx = np.argmax(material_weights)
-                material = f"grass_{material_idx}" if material_idx < len(self.DEFAULT_LAYERS) else "default"
+                material = f"grass_{material_idx}" if material_idx < splatmap.shape[-1] else "default"
             else:
                 material = name
 
@@ -189,7 +189,8 @@ class TerrainInstancing:
             height = heightmap[z, x]
 
             # Rocks prefer steeper areas
-            if height < 0.3:
+            h_norm = (height - float(heightmap.min())) / max(1e-8, float(heightmap.max() - heightmap.min()))
+            if h_norm < 0.55:
                 continue
 
             # Random rotation
@@ -237,7 +238,8 @@ class TerrainInstancing:
             height = heightmap[z, x]
 
             # Trees prefer middle heights
-            if height < 0.4 or height > 0.8:
+            h_norm = (height - float(heightmap.min())) / max(1e-8, float(heightmap.max() - heightmap.min()))
+            if h_norm < 0.25 or h_norm > 0.78:
                 continue
 
             # Random rotation
