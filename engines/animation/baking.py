@@ -226,53 +226,57 @@ class AnimationBaking:
         return np.array([axis[0] * s, axis[1] * s, axis[2] * s, np.cos(half)], dtype=np.float32)
 
     def optimize_clip(self, clip: AnimationClip, settings: Optional[BakeSettings] = None) -> AnimationClip:
-        """Optimize animation clip: remove redundant keys, resample, compress."""
+        """Resample and loop-match a clip without losing uniform frame timing."""
         settings = settings or BakeSettings()
-        log.info(f"Optimizing clip: {clip.name}")
+        target_fps = int(settings.resample_fps or clip.fps)
+        if target_fps < 1 or target_fps > 240:
+            raise ValueError("resample_fps must be between 1 and 240.")
+        if settings.trim_start < 0 or settings.trim_end < 0:
+            raise ValueError("Animation trim values cannot be negative.")
 
-        new_tracks = {}
-
-        for bone_name, track in clip.tracks.items():
-            optimized_track = self._optimize_track(track, settings)
-            new_tracks[bone_name] = optimized_track
-
-        # Trim if needed
+        new_tracks = {
+            bone_name: self._optimize_track(track, settings, src_fps=int(clip.fps), dst_fps=target_fps)
+            for bone_name, track in clip.tracks.items()
+        }
         if settings.trim_start > 0 or settings.trim_end > 0:
-            start_frame = int(settings.trim_start * clip.fps)
-            end_frame = clip.num_frames() - int(settings.trim_end * clip.fps)
-            for bone_name in new_tracks:
-                new_tracks[bone_name] = new_tracks[bone_name][start_frame:end_frame]
+            start_frame = int(round(settings.trim_start * target_fps))
+            end_frame = max(0, max((len(track) for track in new_tracks.values()), default=0) - int(round(settings.trim_end * target_fps)))
+            if end_frame <= start_frame:
+                raise ValueError("Animation trim removes every frame.")
+            new_tracks = {name: track[start_frame:end_frame] for name, track in new_tracks.items()}
 
-        # Ensure loop matching
-        if settings.loop_match and clip.duration > 0:
+        if settings.loop_match:
             new_tracks = self._match_loop_frames(new_tracks)
 
+        frame_count = max((len(track) for track in new_tracks.values()), default=clip.num_frames())
         optimized_clip = AnimationClip(
             name=f"{clip.name}_optimized",
-            duration=(len(next(iter(new_tracks.values()))) / clip.fps) if new_tracks else clip.duration,
-            fps=clip.fps,
+            duration=frame_count / target_fps,
+            fps=target_fps,
             tracks=new_tracks,
             skeleton_hierarchy=clip.skeleton_hierarchy,
             events=clip.events,
-            metadata={**clip.metadata, "optimized": True}
+            metadata={
+                **clip.metadata,
+                "optimized": True,
+                "resampled_fps": target_fps,
+                "keyframe_reduction_applied": False,
+                "keyframe_reduction_note": (
+                    "Skipped: tracks use uniform frame sampling and do not store per-key timestamps."
+                    if settings.remove_redundant_keys else "Disabled by settings."
+                ),
+            },
         )
-
         return optimized_clip
 
-    def _optimize_track(self, track: np.ndarray, settings: BakeSettings) -> np.ndarray:
-        """Optimize a single bone track."""
-        if len(track) <= 2:
-            return track
-
-        # Remove redundant keys (keys that can be interpolated)
-        if settings.remove_redundant_keys:
-            track = self._remove_redundant_keys(track, settings.simplify_tolerance)
-
-        # Resample if requested
-        if settings.resample_fps and settings.resample_fps != 30:  # Assuming original 30fps
-            track = self._resample_track(track, 30, settings.resample_fps)
-
-        return track
+    def _optimize_track(
+        self, track: np.ndarray, settings: BakeSettings, src_fps: int = 30, dst_fps: int = 30
+    ) -> np.ndarray:
+        """Resample a uniformly sampled track without deleting time-bearing frames."""
+        data = np.asarray(track, dtype=np.float32)
+        if len(data) <= 1 or src_fps == dst_fps:
+            return data.copy()
+        return self._resample_track(data, src_fps, dst_fps)
 
     def _remove_redundant_keys(self, track: np.ndarray, tolerance: float) -> np.ndarray:
         """Remove keys that can be linearly interpolated within tolerance."""
@@ -307,15 +311,17 @@ class AnimationBaking:
 
     def _resample_track(self, track: np.ndarray, src_fps: int, dst_fps: int) -> np.ndarray:
         """Resample track from src_fps to dst_fps."""
-        src_duration = len(track) / src_fps
-        dst_frames = int(src_duration * dst_fps)
+        if len(track) <= 1:
+            return np.asarray(track, dtype=np.float32).copy()
+        src_duration = len(track) / float(src_fps)
+        dst_frames = max(1, int(round(src_duration * dst_fps)))
 
         if dst_frames == len(track):
-            return track
+            return np.asarray(track, dtype=np.float32).copy()
 
         new_track = np.zeros((dst_frames, 7), dtype=np.float32)
-        src_times = np.arange(len(track)) / src_fps
-        dst_times = np.arange(dst_frames) / dst_fps
+        src_times = np.arange(len(track), dtype=np.float64) / src_fps
+        dst_times = np.minimum(np.arange(dst_frames, dtype=np.float64) / dst_fps, src_times[-1])
 
         for ch in range(7):
             # Linear interpolation for position, SLERP for rotation
@@ -332,23 +338,20 @@ class AnimationBaking:
         return new_track
 
     def _slerp_interpolate(self, dst_times: np.ndarray, src_times: np.ndarray, src_quats: np.ndarray) -> np.ndarray:
-        """SLERP interpolate quaternions."""
-        # Simplified: use scipy if available, otherwise linear + renormalize
+        """Interpolate quaternion tracks using SciPy's Slerp implementation."""
+        if len(src_quats) == 1:
+            return np.repeat(np.asarray(src_quats, dtype=np.float32), len(dst_times), axis=0)
         try:
-            from scipy.spatial.transform import Rotation as R
-            from scipy.interpolate import interp1d
-
-            rots = R.from_quat(src_quats[:, [0, 1, 2, 3]])  # scipy uses x,y,z,w
-            slerp = R.from_slerp(src_times, rots)
-            interp_rots = slerp(dst_times)
-            return interp_rots.as_quat()  # returns x,y,z,w
-        except ImportError:
-            # Fallback: linear interpolation + renormalize
+            from scipy.spatial.transform import Rotation, Slerp
+            rotations = Rotation.from_quat(np.asarray(src_quats, dtype=np.float64))
+            interpolator = Slerp(np.asarray(src_times, dtype=np.float64), rotations)
+            return interpolator(np.asarray(dst_times, dtype=np.float64)).as_quat().astype(np.float32)
+        except Exception:
             result = np.zeros((len(dst_times), 4), dtype=np.float32)
-            for ch in range(4):
-                result[:, ch] = np.interp(dst_times, src_times, src_quats[:, ch])
-            norms = np.linalg.norm(result, axis=1, keepdims=True)
-            return result / np.maximum(norms, 1e-8)
+            for channel in range(4):
+                result[:, channel] = np.interp(dst_times, src_times, src_quats[:, channel])
+            lengths = np.linalg.norm(result, axis=1, keepdims=True)
+            return result / np.maximum(lengths, 1e-8)
 
     def _match_loop_frames(self, tracks: Dict[str, np.ndarray]) -> Dict[str, np.ndarray]:
         """Ensure first and last frames match for seamless looping."""
