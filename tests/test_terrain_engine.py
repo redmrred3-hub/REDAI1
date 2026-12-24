@@ -36,7 +36,7 @@ def test_terrain_pipeline_builds_valid_y_up_lods(isolated_core):
     base = terrain.mesh_lods[0]
     assert base["vertices"].shape == (32 * 32, 3)
     assert base["indices"].shape == (2 * 31 * 31, 3)
-    assert float(np.mean(base["normals"][:, 1])) > 0.0
+    assert float(np.mean(base["normals"][:, 2])) > 0.0
 
     for lod in terrain.mesh_lods:
         assert lod["vertices"].shape[1] == 3
@@ -46,8 +46,10 @@ def test_terrain_pipeline_builds_valid_y_up_lods(isolated_core):
         assert np.isfinite(lod["normals"]).all()
         assert np.allclose(lod["vertices"][:, 0].min(), -120.0)
         assert np.allclose(lod["vertices"][:, 0].max(), 120.0)
-        assert np.allclose(lod["vertices"][:, 2].min(), -90.0)
-        assert np.allclose(lod["vertices"][:, 2].max(), 90.0)
+        assert np.allclose(lod["vertices"][:, 1].min(), -90.0)
+        assert np.allclose(lod["vertices"][:, 1].max(), 90.0)
+        assert np.all(lod["vertices"][:, 2] >= 0.0)
+        assert np.all(lod["vertices"][:, 2] <= 80.0)
 
 
 def test_terrain_instances_are_reproducible(isolated_core):
@@ -84,6 +86,6 @@ def test_terrain_export_package_and_height_queries(isolated_core, tmp_path: Path
     center_height = isolated_core.terrain.collision.get_terrain_height_at(terrain, 0.0, 0.0)
     assert np.isfinite(center_height)
     collision = isolated_core.terrain.collision.check_collision_point(
-        terrain, np.array([0.0, center_height - 1.0, 0.0], dtype=np.float32)
+        terrain, np.array([0.0, 0.0, center_height - 1.0], dtype=np.float32)
     )
     assert collision["collision"] is True
