@@ -48,6 +48,8 @@ class ProceduralAnimation:
                             params: Optional[MotionParameters] = None) -> AnimationClip:
         """Generate locomotion animation (walk, run, sprint, sneak)."""
         params = params or MotionParameters()
+        if not np.isfinite(float(params.speed)) or float(params.speed) <= 0:
+            raise ValueError("Motion speed must be finite and greater than zero.")
 
         if motion_type == "walk":
             return self._generate_walk(skeleton, params)
@@ -64,9 +66,10 @@ class ProceduralAnimation:
 
     def _generate_walk(self, skeleton: Skeleton, params: MotionParameters) -> AnimationClip:
         """Generate walk cycle using biomechanical model."""
-        duration = 1.0 / params.speed
+        duration = 1.0 / float(params.speed)
         fps = 30
-        num_frames = int(duration * fps)
+        num_frames = max(2, int(round(duration * fps)))
+        duration = num_frames / fps
 
         tracks = {}
         phase_offset = 0.0
