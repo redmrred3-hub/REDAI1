@@ -103,7 +103,7 @@ def run_system_diagnostics(
 
     blender_exe = cfg.get("blender.executable_path") or shutil.which("blender") or ""
     report: Dict[str, Any] = {
-        "app": cfg.get("app.name"),
+        "app": cfg.get("app.name", "RED AI") or "RED AI",
         "version": cfg.get("app.version"),
         "environment": cfg.environment,
         "python": sys.version.split()[0],
