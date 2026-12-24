@@ -247,16 +247,14 @@ class TerrainMesher:
         """Optimize mesh for vertex cache, overdraw, and vertex fetch."""
         try:
             import meshoptimizer as mo
-        except ImportError:
-            log.warning("meshoptimizer not available for mesh optimization")
+            flat_indices = np.asarray(indices, dtype=np.uint32).reshape(-1)
+            flat_indices = mo.optimize_vertex_cache(flat_indices, vertices.shape[0])
+            flat_indices = mo.optimize_overdraw(flat_indices, vertices, threshold=1.05)
+            vertices, flat_indices = mo.optimize_vertex_fetch(vertices, flat_indices)
+            return vertices, np.asarray(flat_indices, dtype=np.uint32).reshape(-1, 3)
+        except Exception as exc:
+            log.warning("meshoptimizer unavailable or incompatible; preserving input mesh: %s", exc)
             return vertices, indices
-
-        # Vertex cache optimization
-        flat_indices = np.asarray(indices, dtype=np.uint32).reshape(-1)
-        flat_indices = mo.optimize_vertex_cache(flat_indices, vertices.shape[0])
-        flat_indices = mo.optimize_overdraw(flat_indices, vertices, threshold=1.05)
-        vertices, flat_indices = mo.optimize_vertex_fetch(vertices, flat_indices)
-        return vertices, np.asarray(flat_indices, dtype=np.uint32).reshape(-1, 3)
 
     def quantize_mesh(self, vertices: np.ndarray, indices: np.ndarray,
                       pos_bits: int = 14, normal_bits: int = 10,
