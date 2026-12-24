@@ -80,33 +80,27 @@ class TerrainTexturing:
 
     def generate_colormap(self, heightmap: np.ndarray, splatmap: np.ndarray,
                           config: Any) -> np.ndarray:
-        """Generate RGB colormap from heightmap and splatmap."""
+        """Vectorized biome-weighted terrain color map."""
         h, w = heightmap.shape
-        colormap = np.zeros((h, w, 3), dtype=np.uint8)
+        colors = np.asarray([layer["color"] for layer in self.DEFAULT_LAYERS], dtype=np.float32)
+        layer_count = min(int(splatmap.shape[-1]), len(colors))
+        weights = np.asarray(splatmap[..., :layer_count], dtype=np.float32)
+        color = np.einsum("hwc,cd->hwd", weights, colors[:layer_count])
+        sums = weights.sum(axis=-1, keepdims=True)
+        fallback = self._height_to_color_map(heightmap)
+        valid = sums[..., 0] > 1e-8
+        color[~valid] = fallback[~valid]
+        return np.clip(color, 0, 255).astype(np.uint8)
 
-        # Normalize heightmap
-        hm_norm = (heightmap - heightmap.min()) / (heightmap.max() - heightmap.min() + 1e-6)
-
-        # Compute slope
-        slope = self._compute_slope(heightmap)
-        slope_norm = slope / 90.0
-
-        # For each pixel, blend layers based on splatmap
-        for y in range(h):
-            for x in range(w):
-                weights = splatmap[y, x]
-                if weights.sum() == 0:
-                    # Fallback: height-based coloring
-                    colormap[y, x] = self._height_to_color(hm_norm[y, x])
-                else:
-                    color = np.zeros(3, dtype=np.float32)
-                    for i, w in enumerate(weights):
-                        if i < len(self.DEFAULT_LAYERS):
-                            layer = self.DEFAULT_LAYERS[i]
-                            color += np.array(layer["color"], dtype=np.float32) * w
-                    colormap[y, x] = np.clip(color, 0, 255).astype(np.uint8)
-
-        return colormap
+    def _height_to_color_map(self, heightmap: np.ndarray) -> np.ndarray:
+        norm = (heightmap - float(heightmap.min())) / max(1e-8, float(heightmap.max() - heightmap.min()))
+        thresholds = [0.1, 0.2, 0.4, 0.6, 0.8]
+        palette = np.asarray([
+            [30, 60, 120], [190, 170, 130], [100, 80, 60],
+            [60, 100, 40], [120, 110, 100], [240, 240, 245],
+        ], dtype=np.uint8)
+        indices = np.digitize(norm, thresholds)
+        return palette[indices]
 
     def _height_to_color(self, height: float) -> np.ndarray:
         """Convert normalized height to color (fallback)."""
