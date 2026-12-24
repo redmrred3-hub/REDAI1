@@ -402,11 +402,11 @@ class RedAICore:
                          output_dir: Optional[Path | str] = None) -> Dict[str, Any]:
         """Generate and export a complete procedural terrain package."""
         from engines.terrain.engine import TerrainConfig
-        terrain_config = TerrainConfig(**(config or {}))
-        terrain_data = self.terrain.generate_terrain(config=terrain_config, prompt=prompt)
         out_dir = self.files.ensure_safe_path(
             Path(output_dir) if output_dir else self.config.path("output_dir") / "terrain"
         )
+        terrain_config = TerrainConfig(**(config or {}))
+        terrain_data = self.terrain.generate_terrain(config=terrain_config, prompt=prompt)
         exports = self.terrain.export_terrain(terrain_data, out_dir)
         result = {
             "engine": "RED_AI_Terrain",
@@ -443,14 +443,14 @@ class RedAICore:
         src = Path(mesh_path).expanduser()
         if not src.is_file():
             raise FileNotFoundError(f"Mesh not found: {src}")
+        safe_name = self.files.sanitize_filename(src.stem, fallback="asset")
+        out_dir = self.files.ensure_safe_path(
+            Path(output_dir) if output_dir else self.config.path("exports_dir") / "Rigging" / safe_name
+        )
         mesh = self.geometry.load_mesh(src)
         skeleton = self.rigging.auto_rig(mesh, preset_name=preset_name)
         weights = self.rigging.compute_skinning_weights(
             mesh, skeleton, method=skinning_method, max_influences=max_influences
-        )
-        safe_name = self.files.sanitize_filename(src.stem, fallback="asset")
-        out_dir = self.files.ensure_safe_path(
-            Path(output_dir) if output_dir else self.config.path("exports_dir") / "Rigging" / safe_name
         )
         bundle = self.rigging.export_rig_bundle(skeleton, weights, out_dir)
         blender_plan = self.rigging.create_rig_in_blender(skeleton, str(src), armature_name=skeleton.name)
@@ -484,14 +484,14 @@ class RedAICore:
         src = Path(mesh_path).expanduser()
         if not src.is_file():
             raise FileNotFoundError(f"Mesh not found: {src}")
+        safe_name = self.files.sanitize_filename(src.stem, fallback="asset")
+        out_dir = self.files.ensure_safe_path(
+            Path(output_dir) if output_dir else self.config.path("exports_dir") / "Animation" / safe_name
+        )
         mesh = self.geometry.load_mesh(src)
         skeleton = self.rigging.auto_rig(mesh, preset_name=preset_name)
         weights = self.rigging.compute_skinning_weights(
             mesh, skeleton, method=skinning_method, max_influences=max_influences
-        )
-        safe_name = self.files.sanitize_filename(src.stem, fallback="asset")
-        out_dir = self.files.ensure_safe_path(
-            Path(output_dir) if output_dir else self.config.path("exports_dir") / "Animation" / safe_name
         )
         out_dir.mkdir(parents=True, exist_ok=True)
         rig_bundle = self.rigging.export_rig_bundle(skeleton, weights, out_dir / "Rig")
