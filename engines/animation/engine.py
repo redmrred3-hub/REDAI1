@@ -124,7 +124,7 @@ class AnimationEngine:
         if int(clip.fps) < 1 or int(clip.fps) > 240:
             raise ValidationError("Animation FPS must be between 1 and 240.", code="INVALID_ANIMATION_FPS")
         for bone_name, track in clip.tracks.items():
-            arr = np.asarray(track, dtype=np.float32)
+            arr = np.array(track, dtype=np.float32, copy=True)
             if arr.ndim != 2 or arr.shape[1] != 7 or arr.shape[0] < 1 or not np.isfinite(arr).all():
                 raise ValidationError(f"Animation track '{bone_name}' must be a finite (frames, 7) array.", code="INVALID_ANIMATION_TRACK")
             quaternion_norms = np.linalg.norm(arr[:, 3:], axis=1, keepdims=True)
