@@ -16,6 +16,7 @@ from core.logging_manager import LogManager
 from core.model_manager import ModelManager
 from core.recovery import RecoveryManager
 from core.task_manager import TaskManager
+from core.exceptions import SecurityError
 
 
 class RedAICore:
@@ -398,6 +399,16 @@ class RedAICore:
         self.storage.save_checkpoint("last_command", result)
         return result
 
+    def _stage_mesh_input(self, mesh_path: str | Path) -> Path:
+        """Copy uploaded meshes into the workspace so later bridge operations can safely access them."""
+        src = Path(mesh_path).expanduser().resolve()
+        if not src.is_file():
+            raise FileNotFoundError(f"Mesh not found: {src}")
+        try:
+            return self.files.ensure_safe_path(src)
+        except SecurityError:
+            return self.files.copy_to_dir(src, self.config.path("assets_dir"))
+
     def generate_terrain(self, prompt: str = "", config: Optional[Dict[str, Any]] = None,
                          output_dir: Optional[Path | str] = None) -> Dict[str, Any]:
         """Generate and export a complete procedural terrain package."""
@@ -440,9 +451,7 @@ class RedAICore:
         output_dir: Optional[str | Path] = None,
     ) -> Dict[str, Any]:
         """Create a CPU rig template and normalized skinning-weight bundle."""
-        src = Path(mesh_path).expanduser()
-        if not src.is_file():
-            raise FileNotFoundError(f"Mesh not found: {src}")
+        src = self._stage_mesh_input(mesh_path)
         safe_name = self.files.sanitize_filename(src.stem, fallback="asset")
         out_dir = self.files.ensure_safe_path(
             Path(output_dir) if output_dir else self.config.path("exports_dir") / "Rigging" / safe_name
