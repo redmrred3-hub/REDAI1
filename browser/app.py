@@ -1,4 +1,4 @@
-"""Stage 7: RED AI Minimal Pro 3D Workstation Interface (Gradio 5/6 + Live Telemetry)."""
+"""Stage 7: Classic light RED AI Studio interface (Gradio 5/6 + live telemetry)."""
 from __future__ import annotations
 
 import argparse
@@ -1087,7 +1087,7 @@ def main():
     parser.add_argument("--host", default="0.0.0.0")
     parser.add_argument("--port", type=int, default=7860)
     parser.add_argument("--share", action="store_true", help="Enable public share URL (recommended on Kaggle)")
-    parser.add_argument("--ui", choices=["desktop", "gradio"], default="desktop", help="Launch Desktop Web Studio (default) or standalone Gradio UI")
+    parser.add_argument("--ui", choices=["desktop", "gradio"], default="gradio", help="Launch the classic Gradio Studio (default) or the legacy static desktop UI")
     args = parser.parse_args()
 
     core = get_core()
