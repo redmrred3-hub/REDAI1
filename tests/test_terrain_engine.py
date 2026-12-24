@@ -65,6 +65,9 @@ def test_terrain_instances_are_reproducible(isolated_core):
             assert np.allclose(item_a.position, item_b.position)
             assert np.allclose(item_a.rotation, item_b.rotation)
             assert np.allclose(item_a.scale, item_b.scale)
+            assert -120.0 <= item_a.position[0] <= 120.0
+            assert -90.0 <= item_a.position[1] <= 90.0
+            assert 0.0 <= item_a.position[2] <= 80.0
 
 
 def test_terrain_export_package_and_height_queries(isolated_core, tmp_path: Path):
