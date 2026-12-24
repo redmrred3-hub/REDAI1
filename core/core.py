@@ -54,6 +54,14 @@ class RedAICore:
         self._text_to_3d = None
         self._geometry = None
         self._texture = None
+        self._optimization = None
+        self._terrain = None
+        self._animation = None
+        self._rigging = None
+        self._procedural_animation = None
+        self._animation_preview = None
+        self._animation_baking = None
+        self._animation_retargeting = None
         self._blender_intelligence = None
         self._blender_controller = None
         self._unreal_exporter = None
@@ -109,6 +117,62 @@ class RedAICore:
         return self._texture
 
     @property
+    def optimization(self):
+        if self._optimization is None:
+            from engines.optimization import MeshOptimizationEngine
+            self._optimization = MeshOptimizationEngine(self)
+        return self._optimization
+
+    @property
+    def terrain(self):
+        if self._terrain is None:
+            from engines.terrain import TerrainEngine
+            self._terrain = TerrainEngine(self)
+        return self._terrain
+
+    @property
+    def animation(self):
+        if self._animation is None:
+            from engines.animation import AnimationEngine
+            self._animation = AnimationEngine(self)
+        return self._animation
+
+    @property
+    def rigging(self):
+        if self._rigging is None:
+            from engines.animation import RiggingEngine
+            self._rigging = RiggingEngine(self)
+        return self._rigging
+
+    @property
+    def procedural_animation(self):
+        if self._procedural_animation is None:
+            from engines.animation import ProceduralAnimation
+            self._procedural_animation = ProceduralAnimation(self)
+        return self._procedural_animation
+
+    @property
+    def animation_preview(self):
+        if self._animation_preview is None:
+            from engines.animation import AnimationPreview
+            self._animation_preview = AnimationPreview(self)
+        return self._animation_preview
+
+    @property
+    def animation_baking(self):
+        if self._animation_baking is None:
+            from engines.animation import AnimationBaking
+            self._animation_baking = AnimationBaking(self)
+        return self._animation_baking
+
+    @property
+    def animation_retargeting(self):
+        if self._animation_retargeting is None:
+            from engines.animation import RetargetingEngine
+            self._animation_retargeting = RetargetingEngine(self)
+        return self._animation_retargeting
+
+    @property
     def blender_intelligence(self):
         if self._blender_intelligence is None:
             from blender.operations.intelligence import BlenderIntelligence
@@ -156,6 +220,10 @@ class RedAICore:
             "text_to_3d": self._text_to_3d is not None,
             "geometry": self._geometry is not None,
             "texture": self._texture is not None,
+            "optimization": self._optimization is not None,
+            "terrain": self._terrain is not None,
+            "animation": self._animation is not None,
+            "rigging": self._rigging is not None,
             "blender_intelligence": self._blender_intelligence is not None,
             "blender_controller": self._blender_controller is not None,
             "unreal_exporter": self._unreal_exporter is not None,
@@ -328,6 +396,125 @@ class RedAICore:
             self.understanding.context.append_chat("assistant", assist["reply"], {"mesh_path": current_mesh})
 
         self.storage.save_checkpoint("last_command", result)
+        return result
+
+    def generate_terrain(self, prompt: str = "", config: Optional[Dict[str, Any]] = None,
+                         output_dir: Optional[Path | str] = None) -> Dict[str, Any]:
+        """Generate and export a complete procedural terrain package."""
+        from engines.terrain.engine import TerrainConfig
+        terrain_config = TerrainConfig(**(config or {}))
+        terrain_data = self.terrain.generate_terrain(config=terrain_config, prompt=prompt)
+        out_dir = Path(output_dir) if output_dir else self.config.path("output_dir") / "terrain"
+        exports = self.terrain.export_terrain(terrain_data, out_dir)
+        result = {
+            "engine": "RED_AI_Terrain",
+            "output_dir": str(out_dir),
+            "terrain": self.terrain.get_terrain_info(terrain_data),
+            "exports": exports,
+        }
+        self.storage.save_checkpoint("last_terrain", result)
+        return result
+
+    def optimize_mesh(self, mesh_path: str | Path, target_faces: Optional[int] = None,
+                      output_path: Optional[str | Path] = None) -> Dict[str, Any]:
+        """Run standalone mesh optimization and persist the report."""
+        result = self.optimization.optimize(
+            mesh_path=mesh_path,
+            target_faces=target_faces or int(self.config.get("optimization.target_faces", 100000)),
+            output_path=output_path,
+            generate_uvs=True,
+        )
+        self.understanding.context.active_mesh_path = result["output"]
+        self.storage.save_checkpoint("last_optimization", result)
+        return result
+
+    def run_asset_pipeline(
+        self,
+        prompt: str = "",
+        image_path: Optional[str] = None,
+        mesh_path: Optional[str] = None,
+        allow_procedural_fallback: bool = True,
+        apply_material: bool = True,
+        optimize_mesh: bool = True,
+        target_faces: Optional[int] = None,
+        prepare_unreal: bool = True,
+        texture_resolution: int = 512,
+        steps: int = 25,
+    ) -> Dict[str, Any]:
+        """Run the complete asset path: generation/import -> repair/UV -> PBR -> optimization -> UE bundle."""
+        stages: Dict[str, Any] = {}
+        current = Path(mesh_path).expanduser() if mesh_path else None
+
+        if current is None:
+            if image_path:
+                generation = self.image_to_3d.generate(
+                    image_path=image_path,
+                    steps=steps,
+                    process_geometry=False,
+                    project_colors=False,
+                )
+            elif prompt.strip():
+                generation = self.text_to_3d.generate(
+                    prompt=prompt,
+                    steps=steps,
+                    allow_procedural_fallback=allow_procedural_fallback,
+                    project_colors=False,
+                )
+            else:
+                raise ValueError("Provide a prompt, image_path, or existing mesh_path.")
+            stages["generation"] = generation
+            current = Path(generation.get("glb_path") or generation.get("mesh_path") or "")
+        if not current.is_file():
+            raise FileNotFoundError(f"Pipeline source mesh was not created: {current}")
+
+        geometry = self.geometry.process(
+            mesh_path=current,
+            optimize=False,
+            generate_uvs=True,
+            export_formats=["glb"],
+        )
+        stages["geometry"] = geometry
+        current = Path(geometry["mesh_path"])
+
+        if apply_material:
+            texture = self.texture.apply_material(
+                mesh_path=current,
+                prompt=prompt,
+                image_path=image_path,
+                resolution=texture_resolution,
+                prefer_hunyuan_paint=False,
+                project_image_colors=False,
+                use_blender_bridge=False,
+                bake_mesh_maps=True,
+            )
+            stages["texture"] = texture
+            current = Path(texture.get("glb_path") or texture.get("mesh_path") or current)
+
+        if optimize_mesh:
+            optimization = self.optimization.optimize(
+                mesh_path=current,
+                target_faces=target_faces or int(self.config.get("optimization.target_faces", 100000)),
+                generate_uvs=True,
+            )
+            stages["optimization"] = optimization
+            current = Path(optimization["output"])
+
+        if prepare_unreal:
+            ue = self.unreal_exporter.prepare_asset(
+                mesh_path=current,
+                asset_name=Path(current).stem,
+                apply_pbr_if_untextured=not apply_material,
+            )
+            stages["unreal_export"] = ue
+
+        result = {
+            "status": "pipeline_artifacts_created",
+            "source_mesh": str(mesh_path) if mesh_path else None,
+            "final_mesh": str(current),
+            "stages": stages,
+        }
+        self.understanding.context.active_mesh_path = str(current)
+        self.storage.save_checkpoint("last_asset_pipeline", result)
         return result
 
     def shutdown(self) -> None:
