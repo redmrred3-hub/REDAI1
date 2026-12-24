@@ -1,56 +1,56 @@
 # RED AI build status
 
 ## Canonical repository
-This repository, `redmrred3-hub/REDAI1`, is the selected working repository. The sibling `REDAI` repository was checked at the same starting commit and contained the same tree; keep one canonical checkout to avoid split development.
 
-## Current build target
-The first delivery gate is a reliable Kaggle Hunyuan3D-2.1 shape-generation path. The code must detect the actual runtime and model locations rather than assuming one Kaggle mount layout.
+The selected development repository is `redmrred3-hub/REDAI1` on `main`. Keep this as the single canonical codebase.
 
-## Added in this build
-- `scripts/kaggle_preflight.py`: read-only runtime, CUDA, disk, and checkpoint discovery report.
-- `scripts/kaggle_bootstrap.py`: safe clone/fast-forward update of this repository; refuses to overwrite a non-Git folder and never runs `git reset --hard` or `git clean`.
-- Dependency installation is opt-in and uses `requirements-kaggle.txt`, which deliberately does not replace Kaggle's PyTorch/CUDA packages.
+## Build contents
 
-## Verification boundary
-These scripts are committed but have not been executed inside the user's Kaggle session. A successful preflight only proves that CUDA and candidate files are visible; it does not prove that Hunyuan3D imports, checkpoint loading, or inference succeeds. Those are the next runtime gates.
+- **Core and configuration:** staged subsystem loading, hardware/disk diagnostics, path-safe file management, task queue, checkpoint and backup/recovery.
+- **AI understanding:** prompt classification, parameter extraction, session context, assistant responses, compound workflow routing.
+- **3D generation:** Hunyuan3D-2.1 image-to-shape adapter; staged Text-to-Image → Image-to-3D path when the required GPU models are available; clearly labeled CPU procedural fallback.
+- **Geometry and materials:** mesh validation/repair, UV generation, decimation, PBR map generation, image-color projection, AO/curvature guide baking, GLB export.
+- **Studio/API:** classic light Gradio Studio, FastAPI endpoints, asynchronous task polling, GLB asset preview.
+- **Terrain, rigging, animation:** CPU terrain generation with LODs, biome textures, collision and instance manifests; CPU skeleton/weight bundles; animation clips and preview manifests.
+- **Blender and Unreal preparation:** validated Blender operation plans/bridge, Unreal Engine 5.8 asset bundles and import reports. These are not claims of a live Blender or Unreal Editor session.
+- **Library and recovery:** asset catalog, export history, checkpoints, verified ZIP backup and safe restore.
 
-## Hunyuan shape-generation milestone
+## Kaggle setup hardening
 
-- The RED AI adapter now uses Hunyuan3D-2.1's upstream `from_pretrained` loader against the mounted local dataset.
-- The adapter's generation defaults now read the existing `image_to_3d` configuration keys.
-- The random generator is created on CUDA to match the inference device.
-- Added `scripts/kaggle_shape_smoke_test.py` for a real GPU inference + GLB reload check.
-- Kaggle bootstrap now runs the safe preflight, then the Hunyuan source setup. Incomplete source folders are preserved rather than deleted.
-- **Not yet verified:** a real Kaggle inference run. The smoke test must complete successfully in the user's Kaggle GPU session before this milestone can be marked passed.
+- `scripts/kaggle_preflight.py` is read-only. It checks CUDA and specifically requires the Hunyuan DiT shape checkpoint **and** its config; a VAE-only checkpoint is not treated as sufficient.
+- `scripts/kaggle_bootstrap.py` safely clones/fast-forwards the canonical repo and refuses to overwrite a non-Git directory. It never uses `git reset --hard` or `git clean`.
+- Kaggle workspace, generated outputs, checkpoints and Hunyuan source are kept under `/kaggle/working/RED_AI_CORE`, outside the Git checkout.
+- Hunyuan model weights remain in the mounted Kaggle dataset; they are not copied into GitHub or downloaded by the setup script.
+- Kaggle shape inference defaults to 8,000 chunks and enables model CPU offload in the smoke test when the upstream pipeline supports it.
+- Dependency installation remains opt-in. `requirements-kaggle.txt` deliberately does not replace Kaggle's preinstalled `torch`/`torchvision` CUDA stack.
 
-Run after bootstrap:
+## CPU regression verification
 
-```bash
-python scripts/kaggle_shape_smoke_test.py --image /kaggle/working/input.png
-```
+<badge>PASS</badge> GitHub Actions run **51625222999** completed successfully on Python 3.11.18.
 
+**54 tests passed across all 9 test files:**
 
-## Integrated terrain, rigging, and animation build
+| Test suite | Passed |
+|---|---:|
+| Core and configuration | 8 |
+| 3D engines, Hunyuan adapter mocks, geometry and PBR | 10 |
+| AI understanding and assistant routing | 3 |
+| Terrain generation and exports | 7 |
+| Rigging and animation | 10 |
+| Blender validation/bridge mocks and Unreal export | 11 |
+| Browser API and Gradio interface | 2 |
+| Full CPU asset pipeline integration | 1 |
+| Model library and recovery | 2 |
+| **Total** | **54** |
 
-The build now also contains the following CPU-side subsystems and Studio/API entry points:
+This verifies CPU-side code paths, mocked Hunyuan inference, Studio construction/API behavior, terrain/animation, Blender bridge validation with a mock server, and offline Unreal bundle creation.
 
-- Terrain generation now uses a consistent Z-up coordinate system for Blender and Unreal, world-scale slope calculations, five normalized biome channels, boundary-preserving LODs, upward-facing collision meshes, seeded vegetation placement, and a bounded meshlet fallback.
-- Terrain exports include height/normal/colormap/splat maps, deterministic per-biome albedo/normal/roughness/metallic/AO maps, a material manifest, collision meshes, and instance manifests.
-- Animation evaluation now validates skeletons/tracks, blends against bind poses, handles additive layers, and safely advances playback when no clip is active.
-- Animation preview now loads clips into an evaluation layer; rigging emits valid IK chains and compressed skinning-weight bundles.
-- Animation baking and retargeting now use four-component quaternion interpolation and preserve clip duration when resampling.
-- Added core workflows for CPU rig-data generation and procedural locomotion clips, plus REST endpoints and Studio controls. These produce saved data and Blender execution plans; they do **not** claim to have created a live skinned/animated GLB without Blender execution.
-- Added CPU regression suites for terrain, animation, rigging, and artifact generation under `.github/workflows/terrain-cpu-tests.yml`.
+## Remaining runtime verification gates
 
-## Verification boundary for the integrated subsystems
+These checks have **not** been executed by this GitHub build:
 
-The new code and regression tests are committed, but they have **not yet been executed** in the user's Kaggle or local environment. The GitHub Actions workflow is configured to run the CPU regression suites on relevant pushes and pull requests; its result must be checked before treating those suites as passed. Hunyuan GPU inference, Blender bridge execution, and Unreal Editor import remain separate runtime verification gates.
+1. **Real Kaggle Hunyuan3D-2.1 GPU inference.** A successful CPU/mock test does not prove that the mounted weights load or that a real T4 generation completes. The final GPU gate is `python scripts/kaggle_shape_smoke_test.py --image /kaggle/working/input.png` inside the configured Kaggle GPU session.
+2. **Live Blender execution.** The Blender socket bridge tests use a mock server; they do not prove operations run inside Blender 5.1.1.
+3. **Live Unreal Editor import.** RED AI generates validated asset bundles and import instructions; no live Unreal Editor RPC/import test is claimed.
 
-## Latest build fixes (2026-12-24)
-
-- Fixed an undefined deterministic-seed variable in mountain, swamp, and plains terrain prompt presets; forest now shares the same stable seed calculation.
-- Added a regression test covering stable biome prompt seeds.
-- Split GitHub CPU regression into three parallel suites (core/engines, terrain/animation/Blender-Unreal validation, browser/integration/library).
-- Corrected GitHub Actions matrix expressions after inspecting the workflow definition.
-- The complete regression workflow is currently running. Earlier terrain/animation CI passed, but the full suite has not yet completed successfully.
-- Hunyuan GPU inference and live Blender execution remain unverified because those runtimes are not attached to this GitHub session.
+The CPU build is green. The project is not marked fully runtime-verified until the Kaggle GPU smoke test and any required live application checks pass.
