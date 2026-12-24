@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import logging
 import uuid
+import math
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -32,7 +33,7 @@ class AnimationClip:
         self.tracks[bone_name] = data
 
     def num_frames(self) -> int:
-        return int(self.duration * self.fps)
+        return max(1, int(round(float(self.duration) * int(self.fps))))
 
 
 @dataclass
@@ -93,7 +94,16 @@ class AnimationEngine:
         return sid
 
     def register_clip(self, clip: AnimationClip) -> str:
-        """Register an animation clip."""
+        """Validate and register an animation clip."""
+        if not math.isfinite(float(clip.duration)) or float(clip.duration) <= 0:
+            raise ValidationError("Animation duration must be finite and greater than zero.", code="INVALID_ANIMATION_DURATION")
+        if int(clip.fps) < 1 or int(clip.fps) > 240:
+            raise ValidationError("Animation FPS must be between 1 and 240.", code="INVALID_ANIMATION_FPS")
+        for bone_name, track in clip.tracks.items():
+            arr = np.asarray(track, dtype=np.float32)
+            if arr.ndim != 2 or arr.shape[1] != 7 or arr.shape[0] < 1 or not np.isfinite(arr).all():
+                raise ValidationError(f"Animation track '{bone_name}' must be a finite (frames, 7) array.", code="INVALID_ANIMATION_TRACK")
+            clip.tracks[bone_name] = arr
         cid = clip.name or str(uuid.uuid4())[:8]
         self.clips[cid] = clip
         log.info(f"Registered clip: {cid} ({clip.duration:.2f}s @ {clip.fps}fps)")
@@ -119,71 +129,84 @@ class AnimationEngine:
             layer.weight = max(0.0, min(1.0, weight))
 
     def evaluate(self, time: float) -> Dict[str, np.ndarray]:
-        """Evaluate all layers at given time, return blended bone transforms."""
+        """Evaluate weighted animation layers, falling back to each bone's bind pose."""
         if not self.active_skeleton or self.active_skeleton not in self.skeletons:
             return {}
-
         skeleton = self.skeletons[self.active_skeleton]
         num_bones = len(skeleton.bones)
         result_pos = np.zeros((num_bones, 3), dtype=np.float32)
         result_rot = np.zeros((num_bones, 4), dtype=np.float32)
-        result_rot[:, 3] = 1.0  # identity quaternion
+        result_rot[:, 3] = 1.0
+        accumulated_pos = np.zeros((num_bones, 3), dtype=np.float32)
         total_weights = np.zeros(num_bones, dtype=np.float32)
 
         for layer in self.layers:
             if not layer.enabled or layer.clip is None or layer.weight <= 0:
                 continue
-
             clip = layer.clip
-            frame_time = time * clip.fps
-            frame_idx = int(frame_time) % clip.num_frames()
-            alpha = frame_time - int(frame_time)
-
-            # Determine which bones this layer affects
+            clip_time = max(0.0, float(time)) * int(clip.fps)
+            if not math.isfinite(clip_time):
+                continue
             if layer.mask:
-                bone_indices = [skeleton.get_bone_index(n) for n in layer.mask if skeleton.get_bone_index(n) is not None]
+                bone_indices = [
+                    skeleton.get_bone_index(name)
+                    for name in layer.mask
+                    if skeleton.get_bone_index(name) is not None
+                ]
             else:
                 bone_indices = list(range(num_bones))
 
             for bone_idx in bone_indices:
                 bone_name = skeleton.bones[bone_idx]["name"]
                 track = clip.get_track(bone_name)
-                if track is None:
+                if track is None or len(track) == 0:
                     continue
-
-                # Interpolate between frames
-                next_idx = (frame_idx + 1) % clip.num_frames()
+                track_frames = len(track)
+                frame_base = int(math.floor(clip_time))
+                frame_idx = frame_base % track_frames
+                next_idx = (frame_idx + 1) % track_frames
+                alpha = clip_time - frame_base if track_frames > 1 else 0.0
                 curr = track[frame_idx]
                 next_ = track[next_idx]
-
-                # Position interpolation
-                pos = curr[:3] * (1 - alpha) + next_[:3] * alpha
-
-                # Quaternion slerp
-                q1 = curr[3:]
-                q2 = next_[3:]
-                rot = self._slerp(q1, q2, alpha)
+                pos = curr[:3] * (1.0 - alpha) + next_[:3] * alpha
+                rot = self._slerp(curr[3:], next_[3:], alpha)
 
                 if layer.additive:
-                    # Additive: blend relative to bind pose
-                    bind_pos = np.array(skeleton.bones[bone_idx].get("bind_pos", [0, 0, 0]), dtype=np.float32)
-                    bind_rot = np.array(skeleton.bones[bone_idx].get("bind_rot", [0, 0, 0, 1]), dtype=np.float32)
-                    pos = pos - bind_pos
-                    rot = self._quat_multiply(rot, self._quat_inverse(bind_rot))
+                    bind_pos = np.asarray(skeleton.bones[bone_idx].get("bind_pos", skeleton.bones[bone_idx].get("pos", [0, 0, 0])), dtype=np.float32)
+                    bind_rot = np.asarray(skeleton.bones[bone_idx].get("bind_rot", [0, 0, 0, 1]), dtype=np.float32)
+                    accumulated_pos[bone_idx] += (pos - bind_pos) * float(layer.weight)
+                    result_rot[bone_idx] = self._quat_multiply(
+                        result_rot[bone_idx],
+                        self._slerp(np.array([0, 0, 0, 1], dtype=np.float32), self._quat_multiply(rot, self._quat_inverse(bind_rot)), float(layer.weight)),
+                    )
+                else:
+                    weight = float(layer.weight)
+                    accumulated_pos[bone_idx] += pos * weight
+                    next_weight = total_weights[bone_idx] + weight
+                    blend = weight / max(next_weight, 1e-8)
+                    result_rot[bone_idx] = self._slerp(result_rot[bone_idx], rot, blend)
+                    total_weights[bone_idx] = next_weight
 
-                w = layer.weight
-                result_pos[bone_idx] += pos * w
-                result_rot[bone_idx] = self._quat_slerp(result_rot[bone_idx], rot, w / (total_weights[bone_idx] + w))
-                total_weights[bone_idx] += w
-
-        # Normalize quaternions
-        norms = np.linalg.norm(result_rot, axis=1, keepdims=True)
-        result_rot = result_rot / np.maximum(norms, 1e-8)
+        for bone_idx, bone in enumerate(skeleton.bones):
+            if total_weights[bone_idx] > 0:
+                result_pos[bone_idx] = accumulated_pos[bone_idx] / total_weights[bone_idx]
+            else:
+                result_pos[bone_idx] = np.asarray(
+                    bone.get("bind_pos", bone.get("pos", [0, 0, 0])), dtype=np.float32
+                )
+                result_rot[bone_idx] = np.asarray(
+                    bone.get("bind_rot", [0, 0, 0, 1]), dtype=np.float32
+                )
+            norm = float(np.linalg.norm(result_rot[bone_idx]))
+            if norm > 1e-8:
+                result_rot[bone_idx] /= norm
+            else:
+                result_rot[bone_idx] = np.array([0, 0, 0, 1], dtype=np.float32)
 
         return {
             "positions": result_pos,
             "rotations": result_rot,
-            "bone_names": [b["name"] for b in skeleton.bones],
+            "bone_names": [bone["name"] for bone in skeleton.bones],
         }
 
     def _slerp(self, q1: np.ndarray, q2: np.ndarray, t: float) -> np.ndarray:
@@ -232,25 +255,36 @@ class AnimationEngine:
         self.playback_state["time"] = max(0.0, time)
 
     def set_speed(self, speed: float):
-        self.playback_state["speed"] = speed
+        value = float(speed)
+        if not math.isfinite(value):
+            raise ValidationError("Playback speed must be finite.", code="INVALID_PLAYBACK_SPEED")
+        self.playback_state["speed"] = value
 
     def set_loop(self, loop: bool):
         self.playback_state["loop"] = loop
 
     def update(self, dt: float) -> Dict[str, np.ndarray]:
-        """Update playback and return current pose."""
+        """Advance playback safely and return the evaluated pose."""
+        delta = float(dt)
+        if not math.isfinite(delta) or delta < 0:
+            raise ValidationError("Playback delta time must be finite and non-negative.", code="INVALID_DELTA_TIME")
         if self.playback_state["playing"]:
-            self.playback_state["time"] += dt * self.playback_state["speed"]
-            # Check loop
-            if self.layers:
-                max_duration = max(l.clip.duration for l in self.layers if l.clip)
-                if self.playback_state["time"] > max_duration:
+            self.playback_state["time"] = max(
+                0.0,
+                self.playback_state["time"] + delta * self.playback_state["speed"],
+            )
+            active_clips = [
+                layer.clip for layer in self.layers
+                if layer.enabled and layer.clip is not None and layer.weight > 0
+            ]
+            if active_clips:
+                max_duration = max(float(clip.duration) for clip in active_clips)
+                if max_duration > 0 and self.playback_state["time"] >= max_duration:
                     if self.playback_state["loop"]:
-                        self.playback_state["time"] = self.playback_state["time"] % max_duration
+                        self.playback_state["time"] %= max_duration
                     else:
                         self.playback_state["playing"] = False
                         self.playback_state["time"] = max_duration
-
         return self.evaluate(self.playback_state["time"])
 
     def get_playback_info(self) -> Dict[str, Any]:
