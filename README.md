@@ -23,6 +23,41 @@
 
 ---
 
+## Current Build Status
+
+The canonical development repository is `redmrred3-hub/REDAI1`. See [docs/BUILD_STATUS.md](docs/BUILD_STATUS.md).
+
+### Safe Kaggle bootstrap
+
+In a fresh Kaggle GPU notebook cell:
+
+```python
+!python - <<'PY'
+import subprocess, sys
+subprocess.run([
+    sys.executable, "-c",
+    "import urllib.request; print('Python ready')"
+], check=True)
+PY
+!git clone --branch main https://github.com/redmrred3-hub/REDAI1.git /kaggle/working/REDAI1
+%cd /kaggle/working/REDAI1
+!python scripts/kaggle_preflight.py
+```
+
+To update an existing checkout safely, run:
+
+```bash
+python scripts/kaggle_bootstrap.py
+```
+
+Dependency installation is intentionally separate and opt-in:
+
+```bash
+python scripts/kaggle_bootstrap.py --install-deps
+```
+
+The bootstrap never force-resets or cleans a working directory. Model checkpoints remain outside GitHub and are discovered under Kaggle input mounts.
+
 ## Quick Start
 
 ### 1. Kaggle GPU Notebook (Tesla T4, 14.56 GB VRAM)
