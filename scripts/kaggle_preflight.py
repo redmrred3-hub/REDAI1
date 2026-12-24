@@ -84,12 +84,30 @@ def inspect() -> dict[str, Any]:
 
     shape_weights = [p for p in weights if "dit" in str(p).lower() or "shape" in str(p).lower()]
     shape_configs = [p for p in configs if "dit" in str(p).lower() or "shape" in str(p).lower()]
+    torch_info = _torch_report()
+    compatibility_notes = []
+    if sys.version_info[:2] != (3, 10):
+        compatibility_notes.append(
+            "Hunyuan3D-2.1 upstream documents Python 3.10; this runtime uses "
+            + sys.version.split()[0] + ". Import and inference compatibility must be verified."
+        )
+    if torch_info.get("version") and not str(torch_info["version"]).startswith("2.5.1"):
+        compatibility_notes.append(
+            "The tested Hunyuan environment used PyTorch 2.5.1; installed version is "
+            + str(torch_info["version"]) + ". Keep the Kaggle CUDA build and verify upstream compatibility."
+        )
+    if torch_info.get("cuda_version") and str(torch_info["cuda_version"]) != "12.4":
+        compatibility_notes.append(
+            "The documented environment used CUDA 12.4; runtime reports CUDA "
+            + str(torch_info["cuda_version"]) + "."
+        )
     return {
         "python": sys.version.split()[0],
         "platform": platform.platform(),
         "cwd": str(Path.cwd()),
         "kaggle": bool(os.environ.get("KAGGLE_KERNEL_RUN_TYPE") or inputs.exists()),
-        "torch": _torch_report(),
+        "torch": torch_info,
+        "compatibility_notes": compatibility_notes,
         "disk": {
             "path": str(disk_path),
             "free_gib": round(usage.free / (1024 ** 3), 2),
@@ -104,6 +122,8 @@ def inspect() -> dict[str, Any]:
 def main() -> int:
     report = inspect()
     print(json.dumps(report, indent=2))
+    for note in report.get("compatibility_notes", []):
+        print("COMPATIBILITY WARNING:", note)
     torch_info = report["torch"]
     if not torch_info["installed"]:
         print("\nBLOCKER: PyTorch is not importable.")
