@@ -115,3 +115,15 @@ def test_meshlet_fallback_partitions_every_triangle_within_limits(isolated_core)
         assert len(vertex_ids) <= 32
         assert len(local_triangles) // 3 <= 24
         assert int(local_triangles.max()) < len(vertex_ids)
+
+
+def test_terrain_position_quantization_preserves_bounds(isolated_core):
+    terrain = _small_terrain(isolated_core, seed=555)
+    lod = terrain.mesh_lods[0]
+    result = isolated_core.terrain.mesher.quantize_mesh(
+        lod["vertices"], lod["indices"], pos_bits=14
+    )
+    assert result["quantization"]["applied"] is True
+    assert np.allclose(result["vertices"].min(axis=0), lod["vertices"].min(axis=0))
+    assert np.allclose(result["vertices"].max(axis=0), lod["vertices"].max(axis=0))
+    assert result["indices"].shape == lod["indices"].shape
