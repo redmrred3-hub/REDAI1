@@ -59,7 +59,9 @@ class TerrainInstancing:
 
         heightmap = terrain_data.heightmap
         h, w = heightmap.shape
-        valid_materials = set(config.valid_material_layers) if config.valid_material_layers else set(range(4))
+        valid_materials = set(config.valid_material_layers) if config.valid_material_layers else set(range(splatmap.shape[-1]))
+        gy, gx = np.gradient(heightmap.astype(np.float32))
+        self._slope_map = np.degrees(np.arctan(np.hypot(gx, gy)))
 
         # Generate grass instances
         grass_count = min(
@@ -105,8 +107,7 @@ class TerrainInstancing:
             return False
 
         # Check local slope using height gradients rather than absolute elevation.
-        gy, gx = np.gradient(heightmap.astype(np.float32))
-        slope_deg = float(np.degrees(np.arctan(np.hypot(gx[z, x], gy[z, x]))))
+        slope_deg = float(self._slope_map[z, x])
         if not (config.slope_range[0] <= slope_deg <= config.slope_range[1]):
             return False
 
@@ -181,8 +182,8 @@ class TerrainInstancing:
         while len(instances) < count and attempts < count * 10:
             attempts += 1
 
-            x = random.randint(0, heightmap.shape[1] - 1)
-            z = random.randint(0, heightmap.shape[0] - 1)
+            x = self._rng.randint(0, heightmap.shape[1] - 1)
+            z = self._rng.randint(0, heightmap.shape[0] - 1)
 
             if not self._is_valid_position(x, z, heightmap, config):
                 continue
@@ -195,13 +196,13 @@ class TerrainInstancing:
                 continue
 
             # Random rotation
-            rot_x = random.uniform(0, 3.14159)
+            rot_x = self._rng.uniform(0, 3.14159)
             rot_y = random.uniform(0, 3.14159)
             rot_z = random.uniform(0, 3.14159)
             rot = self._euler_to_quat([rot_x, rot_y, rot_z])
 
             # Scale rocks larger than grass
-            scale = random.uniform(1.0, 5.0)
+            scale = self._rng.uniform(1.0, 5.0)
 
             pos = np.array([float(x) / max(1, heightmap.shape[1] - 1) * config.world_size[0] - config.world_size[0] / 2,
                            float(height),
