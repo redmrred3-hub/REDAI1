@@ -1,162 +1,123 @@
-"""Procedural Terrain — Advanced procedural generation (erosion, biomes, caves)."""
+"""Deterministic CPU terrain height, erosion, normal, and biome generation."""
 from __future__ import annotations
 
-import logging
-import numpy as np
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, Tuple
 
-log = logging.getLogger("red_ai.terrain.procedural")
+import numpy as np
+from scipy.ndimage import gaussian_filter, zoom
 
 
 class ProceduralTerrain:
-    """Procedural terrain generation algorithms."""
+    """Procedural terrain algorithms accepting TerrainConfig or explicit values."""
+
+    def __init__(self, core: Any = None):
+        self.core = core
 
     @staticmethod
-    def generate_heightmap(size: Tuple[int, int] = (512, 512),
-                          seed: int = 42,
-                          octaves: int = 6,
-                          persistence: float = 0.5,
-                          lacunarity: float = 2.0,
-                          scale: float = 1.0) -> np.ndarray:
-        """Generate heightmap using midpoint displacement / Perlin noise."""
-        np.random.seed(seed)
+    def generate_heightmap(
+        size: Tuple[int, int] | Any = (512, 512),
+        seed: int = 42,
+        octaves: int = 6,
+        persistence: float = 0.5,
+        lacunarity: float = 2.0,
+        scale: float = 1.0,
+    ) -> np.ndarray:
+        if not isinstance(size, (tuple, list)):
+            cfg = size
+            size = tuple(getattr(cfg, "size", (512, 512)))
+            seed = int(getattr(cfg, "seed", seed))
+            octaves = int(getattr(cfg, "noise_octaves", octaves))
+            persistence = float(getattr(cfg, "noise_persistence", persistence))
+            lacunarity = float(getattr(cfg, "noise_lacunarity", lacunarity))
+            low = float(getattr(cfg, "min_height", 0.0))
+            high = float(getattr(cfg, "max_height", 100.0))
+        else:
+            low, high = 0.0, 100.0
 
-        h, w = size
-        heightmap = np.zeros((h, w), dtype=np.float32)
-
-        # Generate multi-octave noise
-        for octave in range(octaves):
-            freq = 2.0 ** octave
-            amp = persistence ** octave
-
-            # Generate random grid
-            grid_h = h // freq + 1
-            grid_w = w // freq + 1
-            grid = np.random.randn(grid_h, grid_w)
-            grid -= grid.mean()
-
-            # Upsample to full resolution (bilinear interpolation)
-            from scipy.ndimage import zoom
-            upsampled = zoom(grid, freq, order=1)[:h, :w]
-
-            heightmap += upsampled * amp * scale
-
-        # Normalize
-        if heightmap.std() > 0:
-            heightmap = (heightmap - heightmap.min()) / (heightmap.max() - heightmap.min())
-
-        # Scale to desired range
-        heightmap = heightmap * 100.0  # 0-100m range
-
-        return heightmap
+        h, w = (max(8, int(size[0])), max(8, int(size[1])))
+        rng = np.random.default_rng(seed)
+        result = np.zeros((h, w), dtype=np.float32)
+        total_weight = 0.0
+        frequency = 2
+        amplitude = 1.0
+        for _ in range(max(1, min(12, int(octaves)))):
+            gh = max(2, min(h, int(np.ceil(h / max(1, frequency))) + 1))
+            gw = max(2, min(w, int(np.ceil(w / max(1, frequency))) + 1))
+            coarse = rng.standard_normal((gh, gw)).astype(np.float32)
+            up = zoom(coarse, (h / gh, w / gw), order=1)
+            up = up[:h, :w]
+            if up.shape != (h, w):
+                padded = np.zeros((h, w), dtype=np.float32)
+                padded[:up.shape[0], :up.shape[1]] = up
+                up = padded
+            result += up * amplitude
+            total_weight += amplitude
+            amplitude *= float(persistence)
+            frequency = max(2, int(round(frequency * float(lacunarity))))
+        result /= max(total_weight, 1e-8)
+        result -= float(result.min())
+        span = float(result.max())
+        if span > 1e-8:
+            result /= span
+        return (low + result * (high - low)).astype(np.float32)
 
     @staticmethod
-    def apply_erosion(heightmap: np.ndarray, iterations: int = 50000,
-                      strength: float = 0.3) -> np.ndarray:
-        """Apply simple water erosion simulation."""
-        result = heightmap.copy()
-        h, w = heightmap.shape
-
-        for _ in range(iterations):
-            # Random pixel
-            x = np.random.randint(1, w - 1)
-            y = np.random.randint(1, h - 1)
-
-            current = heightmap[y, x]
-            neighbors = [
-                heightmap[y - 1, x],  # north
-                heightmap[y + 1, x],  # south
-                heightmap[y, x - 1],  # west
-                heightmap[y, x + 1],  # east
-            ]
-
-            # Average neighbor height
-            neighbor_avg = np.mean(neighbors)
-
-            # Erode: lower pixel if it's higher than neighbors
-            if current > neighbor_avg:
-                current -= (current - neighbor_avg) * strength
-                result[y, x] = current
-            # Deposit: raise pixel if it's lower
-            elif current < neighbor_avg:
-                current += (neighbor_avg - current) * strength * 0.5
-                result[y, x] = current
-
-        return result
+    def apply_erosion(
+        heightmap: np.ndarray,
+        iterations: int | Any = 50000,
+        strength: float = 0.3,
+    ) -> np.ndarray:
+        if not isinstance(iterations, (int, float)):
+            cfg = iterations
+            iterations = int(getattr(cfg, "erosion_iterations", 50000))
+            strength = float(getattr(cfg, "erosion_strength", strength))
+        data = np.asarray(heightmap, dtype=np.float32).copy()
+        if data.ndim != 2 or min(data.shape) < 3 or int(iterations) <= 0:
+            return data
+        # Approximate hydraulic smoothing with bounded diffusion passes; avoids
+        # a Python loop over tens of thousands of individual droplets.
+        passes = max(1, min(12, int(np.sqrt(max(1, int(iterations))) / 20) + 1))
+        alpha = float(np.clip(strength, 0.0, 1.0)) * 0.22
+        for _ in range(passes):
+            blurred = gaussian_filter(data, sigma=0.8, mode="nearest")
+            data = data * (1.0 - alpha) + blurred * alpha
+        return data.astype(np.float32)
 
     @staticmethod
     def compute_normals(heightmap: np.ndarray) -> np.ndarray:
-        """Compute normal map from heightmap."""
-        # Sobel gradients
-        gx = np.zeros_like(heightmap, dtype=np.float32)
-        gy = np.zeros_like(heightmap, dtype=np.float32)
-
-        # Central differences
-        gx[1:-1, 1:-1] = (heightmap[2:, 1:-1] - heightmap[:-2, 1:-1]) / 2.0
-        gy[1:-1, 1:-1] = (heightmap[1:-1, 2:] - heightmap[1:-1, :-2]) / 2.0
-
-        # Pad edges
-        gx[0, :] = gx[1, :]
-        gx[-1, :] = gx[-2, :]
-        gy[0, :] = gy[1, :]
-        gy[-1, :] = gy[-2, :]
-
-        # Compute normal
-        normals = np.zeros((heightmap.shape[0], heightmap.shape[1], 3), dtype=np.float32)
-        normals[:, :, 2] = 1.0  # Start with straight up
-        normals[:, :, 0] = -gx  # X component
-        normals[:, :, 1] = -gy  # Y component
-
-        # Normalize
-        lens = np.linalg.norm(normals, axis=2, keepdims=True)
-        lens[lens == 0] = 1.0
-        normals = normals / lens
-
-        # Convert from OpenGL to DirectX if needed (flip Y)
-        normals[:, :, 1] = -normals[:, :, 1]
-
-        return normals
+        data = np.asarray(heightmap, dtype=np.float32)
+        gy, gx = np.gradient(data)
+        normals = np.stack((-gx, -gy, np.ones_like(data)), axis=-1)
+        lengths = np.linalg.norm(normals, axis=-1, keepdims=True)
+        return (normals / np.maximum(lengths, 1e-8)).astype(np.float32)
 
     @staticmethod
-    def generate_splatmap(heightmap: np.ndarray) -> np.ndarray:
-        """Generate splatmap from heightmap (simple version)."""
-        h, w = heightmap.shape
-        # 4 layers: rock (high), dirt (middle), grass (low), sand (very low)
-        splatmap = np.zeros((h, w, 4), dtype=np.float32)
-
-        hm_norm = (heightmap - heightmap.min()) / (heightmap.max() - heightmap.min() + 1e-6)
-
-        # Rock: high areas
-        splatmap[:, :, 0] = np.clip((hm_norm - 0.7) / 0.3, 0, 1)
-
-        # Dirt: middle areas
-        splatmap[:, :, 2] = np.clip((hm_norm - 0.3) / 0.4, 0, 1)
-
-        # Grass: low areas
-        splatmap[:, :, 1] = np.clip((0.7 - hm_norm) / 0.5, 0, 1)
-
-        # Sand: very low areas
-        splatmap[:, :, 3] = np.clip((0.1 - hm_norm) / 0.1, 0, 1)
-
-        # Normalize weights
-        weight_sum = splatmap.sum(axis=2, keepdims=True)
-        weight_sum[weight_sum == 0] = 1.0
-        splatmap = splatmap / weight_sum
-
-        return splatmap
+    def generate_splatmap(heightmap: np.ndarray, config: Any = None) -> np.ndarray:
+        data = np.asarray(heightmap, dtype=np.float32)
+        norm = (data - data.min()) / max(1e-8, float(data.max() - data.min()))
+        gy, gx = np.gradient(data)
+        slope = np.degrees(np.arctan(np.sqrt(gx * gx + gy * gy)))
+        # Rock, grass, dirt, sand. Soft masks are normalized per texel.
+        rock = np.clip((norm - 0.62) / 0.30, 0, 1) * np.clip(slope / 45.0, 0, 1)
+        sand = np.clip((0.24 - norm) / 0.24, 0, 1)
+        grass = np.clip(1.0 - np.abs(norm - 0.48) / 0.38, 0, 1) * np.clip(1.0 - slope / 65.0, 0, 1)
+        dirt = np.clip(1.0 - np.abs(norm - 0.40) / 0.48, 0, 1) * 0.45
+        weights = np.stack((rock, grass, dirt, sand), axis=-1).astype(np.float32)
+        total = weights.sum(axis=-1, keepdims=True)
+        weights /= np.maximum(total, 1e-8)
+        empty = total[..., 0] <= 1e-8
+        weights[empty, 1] = 1.0
+        return weights
 
     @staticmethod
     def generate_biomes(heightmap: np.ndarray) -> Dict[str, np.ndarray]:
-        """Generate biome mask maps from heightmap."""
-        hm_norm = (heightmap - heightmap.min()) / (heightmap.max() - heightmap.min() + 1e-6)
-
-        biomes = {
-            "water": hm_norm < 0.1,
-            "sand": (hm_norm >= 0.1) & (hm_norm < 0.3),
-            "dirt": (hm_norm >= 0.3) & (hm_norm < 0.6),
-            "grass": (hm_norm >= 0.6) & (hm_norm < 0.8),
-            "rock": (hm_norm >= 0.8) & (hm_norm < 0.95),
-            "snow": hm_norm >= 0.95,
+        data = np.asarray(heightmap, dtype=np.float32)
+        norm = (data - data.min()) / max(1e-8, float(data.max() - data.min()))
+        return {
+            "water": norm < 0.08,
+            "sand": (norm >= 0.08) & (norm < 0.22),
+            "dirt": (norm >= 0.22) & (norm < 0.42),
+            "grass": (norm >= 0.42) & (norm < 0.70),
+            "rock": (norm >= 0.70) & (norm < 0.92),
+            "snow": norm >= 0.92,
         }
-
-        return biomes
