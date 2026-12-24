@@ -107,29 +107,14 @@ class TerrainMesher:
 
     def _compute_vertex_normals(self, vertices: np.ndarray, indices: np.ndarray,
                                 grid_size: Tuple[int, int]) -> np.ndarray:
-        """Compute smooth vertex normals from face normals."""
-        h, w = grid_size
-        normals = np.zeros_like(vertices)
-
-        # Accumulate face normals
-        for tri in indices:
-            v0, v1, v2 = vertices[tri[0]], vertices[tri[1]], vertices[tri[2]]
-            edge1 = v1 - v0
-            edge2 = v2 - v0
-            face_normal = np.cross(edge1, edge2)
-            face_len = np.linalg.norm(face_normal)
-            if face_len > 1e-6:
-                face_normal = face_normal / face_len
-                normals[tri[0]] += face_normal
-                normals[tri[1]] += face_normal
-                normals[tri[2]] += face_normal
-
-        # Normalize
+        """Vectorized smooth vertex normals."""
+        tri = vertices[indices.astype(np.int64)]
+        face_normals = np.cross(tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0])
+        normals = np.zeros_like(vertices, dtype=np.float32)
+        for corner in range(3):
+            np.add.at(normals, indices[:, corner], face_normals)
         lengths = np.linalg.norm(normals, axis=1, keepdims=True)
-        lengths[lengths == 0] = 1.0
-        normals = normals / lengths
-
-        return normals.astype(np.float32)
+        return (normals / np.maximum(lengths, 1e-8)).astype(np.float32)
 
     def generate_meshlets(self, vertices: np.ndarray, indices: np.ndarray,
                           max_vertices: int = 64, max_triangles: int = 124,
