@@ -76,6 +76,26 @@ class TerrainRequest(BaseModel):
     async_mode: bool = False
 
 
+class RigRequest(BaseModel):
+    mesh_path: str
+    preset_name: str = "biped_simple"
+    skinning_method: str = "heat_diffusion"
+    max_influences: int = 4
+    output_dir: Optional[str] = None
+    async_mode: bool = False
+
+
+class AnimationGenerateRequest(BaseModel):
+    mesh_path: str
+    preset_name: str = "biped_simple"
+    motion_type: str = "walk"
+    speed: float = 1.0
+    skinning_method: str = "heat_diffusion"
+    max_influences: int = 4
+    output_dir: Optional[str] = None
+    async_mode: bool = False
+
+
 class AssetPipelineRequest(BaseModel):
     prompt: str = ""
     image_path: Optional[str] = None
@@ -373,6 +393,44 @@ def create_app(core_instance=None, mount_gradio: bool = False) -> FastAPI:
                 return {"queued": True, "task": rec.to_dict()}
             return _run()
         except (RedAIError, ValueError) as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
+
+    @app.post("/api/rigging/auto")
+    def api_rigging_auto(req: RigRequest):
+        def _run():
+            return core.rig_mesh(
+                mesh_path=req.mesh_path,
+                preset_name=req.preset_name,
+                skinning_method=req.skinning_method,
+                max_influences=req.max_influences,
+                output_dir=req.output_dir,
+            )
+        try:
+            if req.async_mode:
+                rec = core.tasks.submit("auto_rig", f"Rig: {Path(req.mesh_path).name}", _run)
+                return {"queued": True, "task": rec.to_dict()}
+            return _run()
+        except (RedAIError, FileNotFoundError, ValueError) as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
+
+    @app.post("/api/animation/generate")
+    def api_animation_generate(req: AnimationGenerateRequest):
+        def _run():
+            return core.generate_animation(
+                mesh_path=req.mesh_path,
+                preset_name=req.preset_name,
+                motion_type=req.motion_type,
+                speed=req.speed,
+                skinning_method=req.skinning_method,
+                max_influences=req.max_influences,
+                output_dir=req.output_dir,
+            )
+        try:
+            if req.async_mode:
+                rec = core.tasks.submit("animation_generation", f"Animate: {Path(req.mesh_path).name}", _run)
+                return {"queued": True, "task": rec.to_dict()}
+            return _run()
+        except (RedAIError, FileNotFoundError, ValueError) as exc:
             raise HTTPException(status_code=400, detail=str(exc))
 
     @app.get("/api/animation/catalog")
