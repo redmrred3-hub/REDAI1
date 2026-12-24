@@ -41,3 +41,15 @@ This document strictly distinguishes between implemented code, locally executed 
 
 - Allowlist validation, instruction translation, and TCP socket controller roundtrip were **verified against an in-process mock TCP bridge server**.
 - **Live execution inside Blender 5.1.1 was NOT executed here** because `blender.exe` is not installed on this local system (`blender_detected: False` in `scripts/health_check.py`).
+
+
+## Additional CPU subsystem integration
+
+The terrain, rigging, and procedural animation integrations have been committed to the canonical repository. Their CPU regression tests are present in `tests/test_terrain_engine.py` and `tests/test_animation_engine.py`, with a GitHub Actions workflow at `.github/workflows/terrain-cpu-tests.yml`.
+
+Current scope and limits:
+
+- Terrain exports use a consistent Z-up coordinate system, biome masks, LOD meshes, collision surfaces, deterministic instances, and separate per-biome PBR map sets.
+- CPU rigging exports a skeleton description and compressed skinning weights. The Blender execution plan imports the source mesh, creates an allowlisted armature, and can add an animation preset; the bridge currently creates its built-in biped or generic chain rather than importing the custom CPU skeleton definition.
+- Procedural animation clips and preview data are JSON data manifests. They are not binary animated GLB/FBX exports until the Blender execution stage is implemented and verified.
+- These new regression tests have not yet been run in the target Kaggle environment. Do not mark the modules runtime-verified until CI and the later Kaggle/Blender checks complete.
