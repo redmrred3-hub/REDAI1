@@ -518,13 +518,21 @@ class RedAICore:
         rig_operations = self.rigging.create_rig_in_blender(
             skeleton, str(src), armature_name=skeleton.name
         )["operations"]
-        frame_end = max(2, clip.num_frames())
+        frame_end = max(9, clip.num_frames())
+        blender_motion_presets = {
+            "walk": "walk_bounce",
+            "run": "walk_bounce",
+            "sprint": "walk_bounce",
+            "sneak": "idle_breathe",
+            "limp": "walk_bounce",
+        }
+        blender_motion_preset = blender_motion_presets.get(motion_type, "walk_bounce")
         rig_operations.extend([
             {
                 "action": "animate_object",
                 "params": {
                     "target": skeleton.name,
-                    "preset": motion_type,
+                    "preset": blender_motion_preset,
                     "frame_start": 1,
                     "frame_end": frame_end,
                     "fps": clip.fps,
@@ -547,6 +555,7 @@ class RedAICore:
             "source_mesh": str(src),
             "preset": preset_name,
             "motion_type": motion_type,
+            "blender_motion_preset": blender_motion_preset,
             "speed": float(speed),
             "rig_bundle": rig_bundle,
             "animation_clip": str(clip_path),
