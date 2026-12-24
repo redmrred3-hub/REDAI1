@@ -129,3 +129,12 @@ def test_terrain_position_quantization_preserves_bounds(isolated_core):
     assert np.allclose(result["vertices"].min(axis=0), lod["vertices"].min(axis=0))
     assert np.allclose(result["vertices"].max(axis=0), lod["vertices"].max(axis=0))
     assert result["indices"].shape == lod["indices"].shape
+
+def test_biome_prompt_presets_use_stable_seed(isolated_core):
+    engine = isolated_core.terrain
+    prompts = ("mountain peaks", "dense forest", "swamp wetland", "open plains")
+    for prompt in prompts:
+        first = engine._apply_prompt_to_config(TerrainConfig(seed=7), prompt)
+        second = engine._apply_prompt_to_config(TerrainConfig(seed=7), prompt)
+        assert first.seed == second.seed
+        assert 0 <= first.seed < 10000
