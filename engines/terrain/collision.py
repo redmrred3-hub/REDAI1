@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import logging
+from pathlib import Path
 from dataclasses import dataclass
 from typing import Any, Dict, Optional, Tuple
 
@@ -59,6 +60,19 @@ class TerrainCollision:
             "vertex_count": int(len(vertices)),
             "sample_step": step,
         }
+
+    def export_collision(self, terrain_data: Any, output_dir: Path) -> list[str]:
+        """Export the generated collision surface as GLB and OBJ."""
+        if not terrain_data.collision_mesh or terrain_data.collision_mesh.get("mesh") is None:
+            return []
+        output_dir = Path(output_dir)
+        output_dir.mkdir(parents=True, exist_ok=True)
+        mesh = terrain_data.collision_mesh["mesh"]
+        glb = output_dir / "terrain_collision.glb"
+        obj = output_dir / "terrain_collision.obj"
+        mesh.export(str(glb), file_type="glb")
+        mesh.export(str(obj), file_type="obj")
+        return [str(glb), str(obj)]
 
     def get_terrain_height_at(self, terrain_data: Any, world_x: float, world_z: float) -> float:
         heightmap = np.asarray(terrain_data.heightmap, dtype=np.float32)
