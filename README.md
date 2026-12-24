@@ -79,10 +79,10 @@ python browser/app.py --share  # launches the classic light Gradio Studio
 
 ```powershell
 .\scripts\install_local.ps1
-.\.venv\Scripts\python.exe browser\server.py
+.\.venv\Scripts\python.exe browser\app.py
 ```
 
-Open `http://127.0.0.1:7860` to launch the dark futuristic RED AI Web Studio.
+Open `http://127.0.0.1:7860` to launch the classic light RED AI Studio.
 
 To connect live **Blender 5.1.1**, run inside Blender (or let `BlenderController` launch it when `BLENDER_EXECUTABLE` is configured):
 
