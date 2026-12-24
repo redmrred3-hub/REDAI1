@@ -61,13 +61,15 @@ def find_blender(root="/kaggle/input", workdir="/kaggle/working/blender"):
 
 
 def default_steps(textures=None, rig=False, bake=True, humanoid=False, cape=False,
-                  skin=False, preview=False):
+                  skin=False, preview=False, lowpoly=None):
     material = {"do": "material", "textures": textures}
     if skin:
         material["preset"] = "skin"
     steps = [{"do": "cleanup"}, {"do": "uv"}, material]
     if bake:
         steps.append({"do": "bake"})
+    if lowpoly:  # replaces the steps above and keeps the model's own textures as the source
+        steps = [{"do": "lowpoly", "faces": lowpoly}]
     if humanoid:
         steps += [{"do": "humanoid_rig"}, {"do": "walk"}]
         if cape:
@@ -105,10 +107,14 @@ def main():
     ap.add_argument("--humanoid", action="store_true", help="biped rig and walk (A/T-pose characters)")
     ap.add_argument("--cape", action="store_true", help="simulated cape, needs --humanoid")
     ap.add_argument("--skin", action="store_true")
+    ap.add_argument("--lowpoly", type=int, metavar="TRIS",
+                    help="bake a high-poly model onto a low-poly copy, e.g. 30000")
     ap.add_argument("--preview", action="store_true", help="render preview.png")
     ap.add_argument("--gui", action="store_true", help="full Blender window on a virtual display")
     ap.add_argument("--out", default="maker_output")
     a = ap.parse_args()
+    if a.lowpoly and (a.skin or a.textures):
+        ap.error("--lowpoly keeps the model's own textures; drop --skin/--textures")
     if a.cape and not a.humanoid:
         ap.error("--cape needs --humanoid")
     if a.gui and not shutil.which("xvfb-run"):
@@ -123,7 +129,7 @@ def main():
             job["mesh"] = str(Path(mesh).resolve())
         job["steps"] = (json.loads(Path(a.steps).read_text()) if a.steps
                         else default_steps(a.textures, a.rig, not a.no_bake, a.humanoid,
-                                           a.cape, a.skin, a.preview))
+                                           a.cape, a.skin, a.preview, a.lowpoly))
         if a.demo:
             job["steps"].insert(0, {"do": "demo"})
     job_file = out / "job.json"

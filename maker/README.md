@@ -13,6 +13,14 @@ Internet on. Blender 5.3.1 is downloaded and checksum verified if none is found.
 Then add `--gui`. A screenshot is saved as `window.png`. In a `--steps` file, an `"area"` such as
 `"ShaderNodeTree"` or `"UV"` opens that editor for operators that need it.
 
+## High-poly to low-poly bake
+For a textured GLB from the Hunyuan web app or elsewhere:
+
+    !python -m maker.run --mesh /kaggle/input/YOUR/model.glb --lowpoly 30000 --preview --out /kaggle/working/low
+
+Bakes base color, roughness, metallic and normal maps at 2048 px. Retopology is automatic decimation,
+so check joints by hand before animating.
+
 ## From a photo (GPU)
 Run `scripts/kaggle_setup.py` first and attach a dataset containing `hunyuan3d-dit-v2-1/model.fp16.ckpt`.
 

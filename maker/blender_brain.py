@@ -89,6 +89,8 @@ def do_cleanup(state, max_faces=60000, merge=0.0001):
 
 
 def do_uv(state):
+    if state["mesh"].data.uv_layers and features.textured(state["mesh"]):
+        return  # new UVs would scramble the model's own textures
     select(state["mesh"])
     bpy.ops.object.mode_set(mode="EDIT")
     bpy.ops.mesh.select_all(action="SELECT")
@@ -106,6 +108,8 @@ def find_map(folder, keys):
 
 
 def do_material(state, textures=None, color=(0.6, 0.6, 0.6, 1), roughness=0.5, preset=None):
+    if not textures and not preset and features.textured(state["mesh"]):
+        return  # keep the textures the model came with
     mat = bpy.data.materials.new("maker_mat")
     mat.use_nodes = True
     nodes, link = mat.node_tree.nodes, mat.node_tree.links.new
@@ -237,7 +241,7 @@ def do_op(state, name, args=None):
 STEPS = {"import": do_import, "cleanup": do_cleanup, "uv": do_uv, "material": do_material,
          "bake": do_bake, "rig": do_rig, "animate": do_animate, "export": do_export, "op": do_op,
          "humanoid_rig": features.humanoid_rig, "walk": features.walk, "cape": features.cape,
-         "render": features.render, "demo": features.demo_character}
+         "render": features.render, "demo": features.demo_character, "lowpoly": features.lowpoly}
 
 
 def run(job):
@@ -245,7 +249,7 @@ def run(job):
     out.mkdir(parents=True, exist_ok=True)
     bpy.ops.object.select_all(action="SELECT")
     bpy.ops.object.delete()
-    state = {"out": out, "warnings": [], "gui": bool(job.get("gui"))}
+    state = {"out": out, "warnings": [], "info": {}, "gui": bool(job.get("gui"))}
     report = {"blender": bpy.app.version_string, "steps": [], "ok": True}
     if job.get("catalog"):
         ops = catalog()
@@ -266,6 +270,7 @@ def run(job):
             report["steps"].append({"do": step["do"], "ok": False, "error": str(exc)})
             break
     report["warnings"] = state["warnings"]
+    report.update(state["info"])
     report["textures"] = state.get("textures", [])
     (out / "report.json").write_text(json.dumps(report, indent=2))
     return report["ok"]

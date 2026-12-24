@@ -20,6 +20,10 @@ def test_character():
     assert steps[-5:] == ["humanoid_rig", "walk", "cape", "export", "render"]
 
 
+def test_lowpoly_keeps_model_textures():
+    assert names(lowpoly=30000) == ["lowpoly", "export"]
+
+
 def test_blender_path_wins(tmp_path, monkeypatch):
     exe = tmp_path / "blender"
     exe.touch()

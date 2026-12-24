@@ -238,3 +238,125 @@ def demo_character(state):
     remesh.voxel_size = .018
     bpy.ops.object.modifier_apply(modifier=remesh.name)
     state["mesh"] = obj
+
+
+def triangles(obj):
+    obj.data.calc_loop_triangles()
+    return len(obj.data.loop_triangles)
+
+
+def textured(obj):
+    return any(m and m.node_tree and any(n.type == "TEX_IMAGE" and n.image for n in m.node_tree.nodes)
+               for m in obj.data.materials)
+
+
+def lowpoly(state, faces=30000, size=2048):
+    """Make a low-poly copy and bake the high-poly's detail and PBR maps onto it."""
+    high = state["mesh"]
+    low = high.copy()
+    low.data = high.data.copy()
+    bpy.context.scene.collection.objects.link(low)
+
+    def only(obj):
+        bpy.ops.object.select_all(action="DESELECT")
+        obj.select_set(True)
+        bpy.context.view_layer.objects.active = obj
+
+    only(low)
+    bpy.ops.object.mode_set(mode="EDIT")
+    bpy.ops.mesh.select_all(action="SELECT")
+    bpy.ops.mesh.remove_doubles(threshold=max(high.dimensions) * 1e-5)  # GLB splits vertices at seams
+    bpy.ops.mesh.delete_loose()
+    bpy.ops.object.mode_set(mode="OBJECT")
+    bpy.ops.mesh.customdata_custom_splitnormals_clear()
+    before = triangles(low)
+    if before > faces:
+        mod = low.modifiers.new("decimate", "DECIMATE")
+        mod.ratio = faces / before
+        bpy.ops.object.modifier_apply(modifier=mod.name)
+    while low.data.uv_layers:
+        low.data.uv_layers.remove(low.data.uv_layers[0])
+    bpy.ops.object.shade_smooth()
+    bpy.ops.object.mode_set(mode="EDIT")
+    bpy.ops.mesh.select_all(action="SELECT")
+    bpy.ops.uv.smart_project(angle_limit=math.radians(66), island_margin=0.003)
+    bpy.ops.object.mode_set(mode="OBJECT")
+
+    mat = bpy.data.materials.new("lowpoly")
+    mat.use_nodes = True
+    low.data.materials.clear()
+    low.data.materials.append(mat)
+    nodes, link = mat.node_tree.nodes, mat.node_tree.links.new
+    bsdf = nodes["Principled BSDF"]
+
+    scene = bpy.context.scene
+    scene.render.engine = "CYCLES"
+    scene.cycles.samples = 4
+    reach = max(high.dimensions)
+    settings = scene.render.bake
+    settings.use_selected_to_active = True
+    settings.cage_extrusion = .01 * reach
+    settings.max_ray_distance = .03 * reach
+    settings.margin = 16
+
+    def bake(name, kind, color_data):
+        image = bpy.data.images.new(name, size, size)
+        if not color_data:
+            image.colorspace_settings.name = "Non-Color"
+        node = nodes.new("ShaderNodeTexImage")
+        node.image = image
+        nodes.active = node
+        bpy.ops.object.select_all(action="DESELECT")
+        high.select_set(True)
+        low.select_set(True)
+        bpy.context.view_layer.objects.active = low
+        bpy.ops.object.bake(type=kind)
+        image.filepath_raw = str(state["out"] / f"{name}.png")
+        image.file_format = "PNG"
+        image.save()
+        image.pack()
+        return node
+
+    def bake_input(socket, name, color_data):
+        """Route one high-poly input through Emission, so lighting and metalness cannot alter it."""
+        undo = []
+        for m in high.data.materials:
+            tree = m.node_tree if m else None
+            src = next((n for n in tree.nodes if n.type == "BSDF_PRINCIPLED"), None) if tree else None
+            out = next((n for n in tree.nodes if n.type == "OUTPUT_MATERIAL" and n.is_active_output), None) if tree else None
+            if not src or not out or not out.inputs["Surface"].links:
+                continue
+            original = out.inputs["Surface"].links[0].from_socket
+            emit = tree.nodes.new("ShaderNodeEmission")
+            value = src.inputs[socket]
+            if value.links:
+                tree.links.new(value.links[0].from_socket, emit.inputs["Color"])
+            else:
+                v = value.default_value
+                emit.inputs["Color"].default_value = tuple(v) if hasattr(v, "__len__") else (v, v, v, 1)
+            tree.links.new(emit.outputs["Emission"], out.inputs["Surface"])
+            undo.append((tree, original, out, emit))
+        if not undo:
+            return None
+        node = bake(name, "EMIT", color_data)
+        for tree, original, out, emit in undo:
+            tree.links.new(original, out.inputs["Surface"])
+            tree.nodes.remove(emit)
+        return node
+
+    maps = {socket: bake_input(socket, name, is_color) for socket, name, is_color in
+            (("Base Color", "basecolor", True), ("Roughness", "roughness", False), ("Metallic", "metallic", False))}
+    normal = bake("normal", "NORMAL", False)
+    for socket, node in maps.items():
+        if node:
+            link(node.outputs["Color"], bsdf.inputs[socket])
+    bump = nodes.new("ShaderNodeNormalMap")
+    link(normal.outputs["Color"], bump.inputs["Color"])
+    link(bump.outputs["Normal"], bsdf.inputs["Normal"])
+    settings.use_selected_to_active = False
+
+    state["info"]["lowpoly"] = {"high_tris": triangles(high), "low_tris": triangles(low),
+                                "maps": [s for s, n in maps.items() if n] + ["Normal"]}
+    bpy.data.objects.remove(high)
+    only(low)
+    state["mesh"] = low
