@@ -5,7 +5,7 @@ import logging
 import random
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 import numpy as np
 
@@ -36,6 +36,8 @@ class InstancingConfig:
     slope_range: Tuple[float, float] = (0.0, 90.0)
     valid_material_layers: List[int] = None  # Splatmap layers where instances can appear
     sea_level: float = 0.0
+    world_size: Tuple[float, float] = (1000.0, 1000.0)
+    seed: int = 42
 
 
 class TerrainInstancing:
@@ -47,6 +49,7 @@ class TerrainInstancing:
     def generate_instances(self, terrain_data: Any, splatmap: np.ndarray,
                            config: InstancingConfig) -> Dict[str, List[Instance]]:
         """Generate all types of instances on the terrain."""
+        self._rng = random.Random(int(config.seed))
         instances = {
             "grass": [],
             "rocks": [],
@@ -100,20 +103,11 @@ class TerrainInstancing:
         if height < config.height_range[0] or height > config.height_range[1]:
             return False
 
-        # Check slope
-        if height > 0:
-            slope = abs(heightmap[max(0, z-1):min(heightmap.shape[0], z+2),
-                                   max(0, x-1):min(heightmap.shape[1], x+2)].mean())
-            slope_deg = np.degrees(np.arctan(slope))
-            if slope_deg > config.slope_range[1]:
-                return False
-
-        # Check material layer
-        if config.valid_material_layers:
-            layer_idx = min(z * heightmap.shape[1] + x % (100 // len(config.valid_material_layers)),
-                          len(config.valid_material_layers) - 1)
-            if layer_idx not in config.valid_material_layers:
-                return False
+        # Check local slope using height gradients rather than absolute elevation.
+        gy, gx = np.gradient(heightmap.astype(np.float32))
+        slope_deg = float(np.degrees(np.arctan(np.hypot(gx[z, x], gy[z, x]))))
+        if not (config.slope_range[0] <= slope_deg <= config.slope_range[1]):
+            return False
 
         return True
 
@@ -130,7 +124,7 @@ class TerrainInstancing:
             attempts += 1
 
             # Random position
-            x = random.randint(0, w - 1)
+            x = self._rng.randint(0, w - 1)
             z = random.randint(0, h - 1)
 
             if not self._is_valid_position(x, z, heightmap, config):
@@ -140,7 +134,7 @@ class TerrainInstancing:
             height = heightmap[z, x]
 
             # Random rotation
-            roll = random.uniform(0, 2 * 3.14159)
+            roll = self._rng.uniform(0, 2 * 3.14159)
             rot = self._euler_to_quat([0, 0, roll])
 
             # Random scale
@@ -159,9 +153,9 @@ class TerrainInstancing:
                 material = name
 
             # Position
-            pos = np.array([float(x) / w * config.world_size[0] - config.world_size[0] / 2,
-                           0.0,
-                           float(z) / h * config.world_size[1] - config.world_size[1] / 2])
+            pos = np.array([float(x) / max(1, w - 1) * config.world_size[0] - config.world_size[0] / 2,
+                           float(height),
+                           float(z) / max(1, h - 1) * config.world_size[1] - config.world_size[1] / 2])
 
             instance = Instance(
                 name=f"{name}_{len(instances)}",
@@ -207,9 +201,9 @@ class TerrainInstancing:
             # Scale rocks larger than grass
             scale = random.uniform(1.0, 5.0)
 
-            pos = np.array([float(x) / heightmap.shape[1] * 100 - 50,
-                           0.0,
-                           float(z) / heightmap.shape[0] * 100 - 50])
+            pos = np.array([float(x) / max(1, heightmap.shape[1] - 1) * config.world_size[0] - config.world_size[0] / 2,
+                           float(height),
+                           float(z) / max(1, heightmap.shape[0] - 1) * config.world_size[1] - config.world_size[1] / 2])
 
             instance = Instance(
                 name=f"rock_{len(instances)}",
