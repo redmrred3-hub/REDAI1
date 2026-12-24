@@ -168,29 +168,30 @@ class TerrainTexturing:
 
         return splatmap
 
-    def generate_detail_textures(self, base_size: int = 512) -> Dict[str, np.ndarray]:
-        """Generate procedural detail textures for each layer."""
+    def generate_detail_textures(self, base_size: int = 512, seed: int = 42) -> Dict[str, np.ndarray]:
+        """Generate repeatable procedural detail textures for each terrain layer."""
         detail_textures = {}
+        rng = np.random.default_rng(int(seed))
 
         for layer_def in self.DEFAULT_LAYERS:
             name = layer_def["name"]
             color = np.array(layer_def["color"], dtype=np.float32) / 255.0
-
-            # Generate procedural noise texture
-            texture = self._generate_detail_noise(base_size, color)
-            detail_textures[name] = texture
+            detail_textures[name] = self._generate_detail_noise(base_size, color, rng)
 
         return detail_textures
 
-    def _generate_detail_noise(self, size: int, base_color: np.ndarray) -> np.ndarray:
+    def _generate_detail_noise(
+        self, size: int, base_color: np.ndarray, rng: Optional[np.random.Generator] = None
+    ) -> np.ndarray:
         """Generate procedural detail texture."""
         # Multi-octave noise
+        rng = rng or np.random.default_rng(42)
         noise = np.zeros((size, size), dtype=np.float32)
         for octave in range(4):
             freq = 2 ** octave
             amp = 0.5 ** octave
             # Simple value noise
-            grid = np.random.rand(size // freq + 1, size // freq + 1).astype(np.float32)
+            grid = rng.random((size // freq + 1, size // freq + 1), dtype=np.float32)
             # Bilinear upsample
             from scipy.ndimage import zoom
             upsampled = zoom(grid, freq, order=1)[:size, :size]
