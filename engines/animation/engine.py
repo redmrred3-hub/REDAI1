@@ -138,6 +138,9 @@ class AnimationEngine:
         result_rot = np.zeros((num_bones, 4), dtype=np.float32)
         result_rot[:, 3] = 1.0
         accumulated_pos = np.zeros((num_bones, 3), dtype=np.float32)
+        additive_pos = np.zeros((num_bones, 3), dtype=np.float32)
+        additive_rot = np.zeros((num_bones, 4), dtype=np.float32)
+        additive_rot[:, 3] = 1.0
         total_weights = np.zeros(num_bones, dtype=np.float32)
 
         for layer in self.layers:
@@ -174,10 +177,11 @@ class AnimationEngine:
                 if layer.additive:
                     bind_pos = np.asarray(skeleton.bones[bone_idx].get("bind_pos", skeleton.bones[bone_idx].get("pos", [0, 0, 0])), dtype=np.float32)
                     bind_rot = np.asarray(skeleton.bones[bone_idx].get("bind_rot", [0, 0, 0, 1]), dtype=np.float32)
-                    accumulated_pos[bone_idx] += (pos - bind_pos) * float(layer.weight)
-                    result_rot[bone_idx] = self._quat_multiply(
-                        result_rot[bone_idx],
-                        self._slerp(np.array([0, 0, 0, 1], dtype=np.float32), self._quat_multiply(rot, self._quat_inverse(bind_rot)), float(layer.weight)),
+                    additive_pos[bone_idx] += (pos - bind_pos) * float(layer.weight)
+                    additive_delta = self._quat_multiply(rot, self._quat_inverse(bind_rot))
+                    additive_rot[bone_idx] = self._quat_multiply(
+                        additive_rot[bone_idx],
+                        self._slerp(np.array([0, 0, 0, 1], dtype=np.float32), additive_delta, float(layer.weight)),
                     )
                 else:
                     weight = float(layer.weight)
@@ -188,15 +192,14 @@ class AnimationEngine:
                     total_weights[bone_idx] = next_weight
 
         for bone_idx, bone in enumerate(skeleton.bones):
+            bind_pos = np.asarray(bone.get("bind_pos", bone.get("pos", [0, 0, 0])), dtype=np.float32)
+            bind_rot = np.asarray(bone.get("bind_rot", [0, 0, 0, 1]), dtype=np.float32)
             if total_weights[bone_idx] > 0:
-                result_pos[bone_idx] = accumulated_pos[bone_idx] / total_weights[bone_idx]
+                result_pos[bone_idx] = accumulated_pos[bone_idx] / total_weights[bone_idx] + additive_pos[bone_idx]
             else:
-                result_pos[bone_idx] = np.asarray(
-                    bone.get("bind_pos", bone.get("pos", [0, 0, 0])), dtype=np.float32
-                )
-                result_rot[bone_idx] = np.asarray(
-                    bone.get("bind_rot", [0, 0, 0, 1]), dtype=np.float32
-                )
+                result_pos[bone_idx] = bind_pos + additive_pos[bone_idx]
+                result_rot[bone_idx] = bind_rot
+            result_rot[bone_idx] = self._quat_multiply(result_rot[bone_idx], additive_rot[bone_idx])
             norm = float(np.linalg.norm(result_rot[bone_idx]))
             if norm > 1e-8:
                 result_rot[bone_idx] /= norm
