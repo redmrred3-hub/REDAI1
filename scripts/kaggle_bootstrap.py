@@ -48,16 +48,18 @@ def main() -> int:
 
     print(f"\nRED AI checkout: {root}")
     print("Generated assets should be written outside the Git checkout, e.g. /kaggle/working/redai_outputs.")
+    # Validate the attached GPU/checkpoint before installing anything.
+    # A failed preflight stops here, preserving the Kaggle runtime.
+    run([sys.executable, str(root / "scripts" / "kaggle_preflight.py")], cwd=root)
+
     if args.install_deps:
         req = root / "requirements-kaggle.txt"
         if not req.is_file():
             raise FileNotFoundError(req)
-        # The Kaggle CUDA PyTorch installation is intentionally preserved.
+        # This requirements file deliberately omits torch/torchvision.
         run([sys.executable, "-m", "pip", "install", "-r", str(req)])
 
-    # Validate the attached GPU/checkpoint first; only then fetch the pinned
-    # Hunyuan source code. This never downloads model weights.
-    run([sys.executable, str(root / "scripts" / "kaggle_preflight.py")], cwd=root)
+    # Fetch the pinned Hunyuan source code only; model weights stay in /kaggle/input.
     run([sys.executable, str(root / "scripts" / "kaggle_setup.py")], cwd=root)
     print("\nSETUP COMPLETE: RED AI code and Hunyuan source are ready.")
     print("Next: provide an input image and run scripts/kaggle_shape_smoke_test.py.")
