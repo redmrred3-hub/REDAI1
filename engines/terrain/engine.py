@@ -67,7 +67,7 @@ class TerrainData:
     splatmap: np.ndarray   # (H, W, layers) float32
     colormap: np.ndarray   # (H, W, 3) uint8
     mesh_lods: List[Dict[str, Any]]  # LOD meshes
-    instances: Dict[str, List[Dict[str, Any]]]  # Instanced objects
+    instances: Dict[str, List[Any]]  # Instanced objects
     collision_mesh: Optional[Dict[str, Any]] = None
     config: Optional[TerrainConfig] = None
     metadata: Dict[str, Any] = field(default_factory=dict)
@@ -166,7 +166,7 @@ class TerrainEngine:
             config.seed = int.from_bytes(hashlib.sha256(prompt.encode("utf-8")).digest()[:4], "big") % 10000
             config.max_height = 50.0
         elif any(k in lower for k in ["mountain", "alpine", "peak", "rocky"]):
-            config.seed = hash(prompt) % 10000
+            config.seed = int.from_bytes(hashlib.sha256(prompt.encode('utf-8')).digest()[:4], 'big') % 10000
             config.max_height = 300.0
             config.noise_octaves = 8
         elif any(k in lower for k in ["forest", "woods", "trees", "jungle"]):
