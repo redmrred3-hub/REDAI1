@@ -97,3 +97,13 @@ blender --python blender\communication\bridge_server.py
 - Hunyuan3D-Paint requires compiled C++/CUDA extensions (`custom_rasterizer`, `mesh_inpaint_processor`), paint weights, and >15.5 GB VRAM; when unavailable on T4, RED AI explicitly reports the gap and uses its UV-aware procedural PBR map packer.
 - Unreal Engine 5.8 integration produces validated asset bundles and import manifests; no live Unreal Editor RPC control is claimed.
 - See [documentation/COMPATIBILITY_AND_HARDWARE.md](documentation/COMPATIBILITY_AND_HARDWARE.md) and [documentation/VERIFICATION_STATUS.md](documentation/VERIFICATION_STATUS.md) for detailed checks.
+
+### Kaggle Hunyuan shape smoke test
+
+After the Kaggle bootstrap completes and the Hunyuan checkpoint dataset is mounted, upload an input image to the Kaggle working directory and run:
+
+```bash
+python scripts/kaggle_shape_smoke_test.py --image /kaggle/working/input.png
+```
+
+The smoke test loads the mounted local shape checkpoint through Hunyuan's supported `from_pretrained` API, performs image-to-shape inference, exports a GLB, then reloads the GLB to verify its mesh. It does not download model weights. The default run uses 25 inference steps; lower this to 8–12 for a quick runtime check.
