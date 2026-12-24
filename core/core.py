@@ -404,7 +404,9 @@ class RedAICore:
         from engines.terrain.engine import TerrainConfig
         terrain_config = TerrainConfig(**(config or {}))
         terrain_data = self.terrain.generate_terrain(config=terrain_config, prompt=prompt)
-        out_dir = Path(output_dir) if output_dir else self.config.path("output_dir") / "terrain"
+        out_dir = self.files.ensure_safe_path(
+            Path(output_dir) if output_dir else self.config.path("output_dir") / "terrain"
+        )
         exports = self.terrain.export_terrain(terrain_data, out_dir)
         result = {
             "engine": "RED_AI_Terrain",
@@ -418,10 +420,11 @@ class RedAICore:
     def optimize_mesh(self, mesh_path: str | Path, target_faces: Optional[int] = None,
                       output_path: Optional[str | Path] = None) -> Dict[str, Any]:
         """Run standalone mesh optimization and persist the report."""
+        safe_output = self.files.ensure_safe_path(output_path) if output_path is not None else None
         result = self.optimization.optimize(
             mesh_path=mesh_path,
             target_faces=(int(self.config.get("optimization.target_faces", 100000)) if target_faces is None else int(target_faces)),
-            output_path=output_path,
+            output_path=safe_output,
             generate_uvs=True,
         )
         self.understanding.context.active_mesh_path = result["output"]
@@ -446,7 +449,9 @@ class RedAICore:
             mesh, skeleton, method=skinning_method, max_influences=max_influences
         )
         safe_name = self.files.sanitize_filename(src.stem, fallback="asset")
-        out_dir = Path(output_dir) if output_dir else self.config.path("exports_dir") / "Rigging" / safe_name
+        out_dir = self.files.ensure_safe_path(
+            Path(output_dir) if output_dir else self.config.path("exports_dir") / "Rigging" / safe_name
+        )
         bundle = self.rigging.export_rig_bundle(skeleton, weights, out_dir)
         blender_plan = self.rigging.create_rig_in_blender(skeleton, str(src), armature_name=skeleton.name)
         plan_path = out_dir / "blender_rig_plan.json"
@@ -485,7 +490,9 @@ class RedAICore:
             mesh, skeleton, method=skinning_method, max_influences=max_influences
         )
         safe_name = self.files.sanitize_filename(src.stem, fallback="asset")
-        out_dir = Path(output_dir) if output_dir else self.config.path("exports_dir") / "Animation" / safe_name
+        out_dir = self.files.ensure_safe_path(
+            Path(output_dir) if output_dir else self.config.path("exports_dir") / "Animation" / safe_name
+        )
         out_dir.mkdir(parents=True, exist_ok=True)
         rig_bundle = self.rigging.export_rig_bundle(skeleton, weights, out_dir / "Rig")
 
