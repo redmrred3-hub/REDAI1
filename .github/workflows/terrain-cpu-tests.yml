@@ -1,4 +1,4 @@
-name: RED AI Terrain CPU Tests
+name: RED AI Full CPU Regression Tests
 
 on:
   push:
@@ -12,9 +12,7 @@ on:
       - "blender/validation/**"
       - "blender/communication/**"
       - "browser/**"
-      - "tests/test_terrain_engine.py"
-      - "tests/test_animation_engine.py"
-      - "tests/conftest.py"
+      - "tests/**"
       - "core/**"
       - "config/**"
       - "requirements.txt"
@@ -22,8 +20,7 @@ on:
   pull_request:
     paths:
       - "engines/terrain/**"
-      - "tests/test_terrain_engine.py"
-      - "tests/conftest.py"
+      - "tests/**"
       - "core/**"
       - "config/**"
       - "requirements.txt"
@@ -45,5 +42,5 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           python -m pip install -r requirements.txt pytest
-      - name: Run terrain regression tests
-        run: python -m pytest -q tests/test_terrain_engine.py tests/test_animation_engine.py
+      - name: Run complete CPU regression suite
+        run: python -m pytest -q tests/
