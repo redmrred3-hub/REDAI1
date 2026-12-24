@@ -133,7 +133,7 @@ class TerrainInstancing:
 
             if not self._is_valid_position(x, z, heightmap, config):
                 continue
-            if int(np.argmax(splatmap[z, x])) not in {1, 2}:
+            if int(np.argmax(splatmap[z, x])) not in ({1, 2} & valid_materials):
                 continue
 
             # Height at position
@@ -180,7 +180,6 @@ class TerrainInstancing:
         """Generate rock instances."""
         instances = []
         h, w = heightmap.shape
-        valid_material = config.valid_material_layers[0] if config.valid_material_layers else 0
 
         attempts = 0
         while len(instances) < count and attempts < count * 10:
@@ -191,7 +190,7 @@ class TerrainInstancing:
 
             if not self._is_valid_position(x, z, heightmap, config):
                 continue
-            if int(np.argmax(splatmap[z, x])) != 0:
+            if int(np.argmax(splatmap[z, x])) not in ({0} & valid_materials):
                 continue
 
             height = heightmap[z, x]
@@ -242,7 +241,7 @@ class TerrainInstancing:
 
             if not self._is_valid_position(x, z, heightmap, config):
                 continue
-            if int(np.argmax(splatmap[z, x])) != 1:
+            if int(np.argmax(splatmap[z, x])) not in ({1} & valid_materials):
                 continue
 
             height = heightmap[z, x]
