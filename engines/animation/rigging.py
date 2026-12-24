@@ -364,9 +364,15 @@ class RiggingEngine:
         weights_path = output_dir / "skinning_weights.npz"
         manifest_path = output_dir / "rig_manifest.json"
 
+        ik_chains = []
+        for bone in skeleton.bones:
+            for chain in bone.get("ik_chains", []):
+                if chain not in ik_chains:
+                    ik_chains.append(chain)
         skeleton_payload = {
             "name": skeleton.name,
             "coordinate_system": "Z-up",
+            "ik_chains": ik_chains,
             "bones": [
                 {
                     "name": bone["name"],
