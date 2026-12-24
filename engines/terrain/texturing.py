@@ -240,7 +240,7 @@ class TerrainTexturing:
         Image.fromarray(terrain_data.colormap, mode="RGB").save(albedo_path)
         exported.append(str(albedo_path))
 
-        # Produce lightweight, deterministic tiling maps for each biome. These
+        # Produce lightweight, deterministic detail maps for each biome. These
         # are real PBR channels, not a claim of scanned/photo-real source data.
         cfg = getattr(terrain_data, "config", None)
         seed = int(getattr(cfg, "seed", 42))
