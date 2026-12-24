@@ -261,7 +261,7 @@ class TextTo3DEngine:
             loader=self._load_t2i_pipeline,
             unloader=self._unload_t2i_pipeline,
             min_vram_gb=min_vram,
-            metadata={"model_id": self.core.config.get("generation.text_to_image.model_id")},
+            metadata={"model_id": self.core.config.get("generation.text_to_image.model_id", self.core.config.get("text_to_3d.default_model_id", "stabilityai/sd-turbo"))},
         )
 
     def _load_t2i_pipeline(self):
@@ -269,9 +269,9 @@ class TextTo3DEngine:
         from diffusers import AutoPipelineForText2Image
 
         self.core.models.clear_cuda_cache()
-        model_id = str(self.core.config.get("generation.text_to_image.model_id", "stabilityai/sd-turbo"))
+        model_id = str(self.core.config.get("generation.text_to_image.model_id", self.core.config.get("text_to_3d.default_model_id", "stabilityai/sd-turbo")))
         fallback_id = str(
-            self.core.config.get("generation.text_to_image.fallback_model_id", "stable-diffusion-v1-5/stable-diffusion-v1-5")
+            self.core.config.get("generation.text_to_image.fallback_model_id", self.core.config.get("text_to_3d.fallback_model_id", "stable-diffusion-v1-5/stable-diffusion-v1-5"))
         )
 
         try:
@@ -340,8 +340,8 @@ class TextTo3DEngine:
             styled_prompt = prompt
 
         if self._t2i_is_turbo:
-            steps = int(self.core.config.get("generation.text_to_image.steps", 4))
-            guidance = float(self.core.config.get("generation.text_to_image.guidance_scale", 0.0))
+            steps = int(self.core.config.get("generation.text_to_image.steps", self.core.config.get("text_to_3d.default_steps", 4)))
+            guidance = float(self.core.config.get("generation.text_to_image.guidance_scale", self.core.config.get("text_to_3d.default_guidance_scale", 0.0)))
             neg_prompt = None
         else:
             steps = 22
@@ -397,9 +397,9 @@ class TextTo3DEngine:
 
         t0 = time.perf_counter()
         parsed = extract_parameters(prompt)
-        seed_val = int(seed if seed is not None else self.core.config.get("generation.default_seed", 1234))
+        seed_val = int(seed if seed is not None else self.core.config.get("generation.default_seed", self.core.config.get("text_to_3d.default_seed", 1234)))
         allow_fallback = (
-            bool(self.core.config.get("generation.text_to_image.allow_procedural_fallback", True))
+            bool(self.core.config.get("generation.text_to_image.allow_procedural_fallback", self.core.config.get("text_to_3d.allow_procedural_fallback", True)))
             if allow_procedural_fallback is None
             else allow_procedural_fallback
         )
