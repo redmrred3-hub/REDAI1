@@ -1,4 +1,4 @@
-"""Stage 7: FastAPI REST Backend and Dark Futuristic Web Studio for RED AI."""
+"""Stage 7: FastAPI REST backend and optional static web shell for RED AI."""
 from __future__ import annotations
 
 import argparse
