@@ -160,8 +160,9 @@ class TerrainMesher:
             "meshlet_vertices": np.array(meshlet_vertices, dtype=np.uint32),
             "meshlet_triangles": np.array(meshlet_triangles, dtype=np.uint8),
             "meshlet_bounds": meshlet_bounds,
-            "vertex_count": len(vertices),
-            "triangle_count": len(indices) // 3,
+            "vertex_count": int(len(vertices)),
+            "triangle_count": int(len(flat_indices) // 3),
+            "meshlet_count": len(meshlet_vertices),
         }
 
     def _fallback_meshlets(self, vertices: np.ndarray, indices: np.ndarray,
