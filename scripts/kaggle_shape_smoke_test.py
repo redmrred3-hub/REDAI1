@@ -109,6 +109,9 @@ def main() -> int:
             device="cuda",
             dtype=torch.float16,
         )
+        if hasattr(pipeline, "enable_model_cpu_offload"):
+            pipeline.enable_model_cpu_offload()
+            print("Enabled model CPU offload for the Kaggle T4 smoke test.")
         with Image.open(image_path) as source:
             image = source.convert("RGBA")
         generator = torch.Generator(device="cuda").manual_seed(args.seed)
