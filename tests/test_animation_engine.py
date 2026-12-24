@@ -114,9 +114,10 @@ def test_rigging_weights_and_exports_are_valid_json(isolated_core, tmp_path):
 
     operations = isolated_core.rigging.create_rig_in_blender(skeleton, str(tmp_path / "mesh.glb"))
     json.dumps(operations)
-    constraints = [op for op in operations["operations"] if op["action"] == "add_ik_constraint"]
-    assert len(constraints) == len(isolated_core.rigging.presets["biped_simple"].ik_chains)
-    assert all(op["params"]["pole_target"] is None for op in constraints)
+    assert len(operations["operations"]) == 1
+    assert operations["operations"][0]["action"] == "create_armature"
+    assert operations["operations"][0]["params"]["preset"] == "biped_simple"
+    assert operations["custom_skeleton_exported_separately"] is True
 
 
 def test_animation_baking_resamples_without_shortening_duration(isolated_core):
