@@ -1015,7 +1015,7 @@ def build_gradio_interface():
                 gr.JSON(value=animation_catalog, label="Rig and Animation Catalog")
                 a_mesh = _file_box("Mesh for Rigging / Animation")
                 with gr.Row():
-                    a_preset = gr.Dropdown(["biped_simple", "quadruped", "mechanical"], value="biped_simple", label="Rig preset")
+                    a_preset = gr.Dropdown(["biped_simple", "quadruped", "turret_rig", "mech_limb", "single_bone"], value="biped_simple", label="Rig preset")
                     a_method = gr.Dropdown(["heat_diffusion", "distance", "voxel"], value="heat_diffusion", label="Skinning method")
                     a_influences = gr.Slider(1, 8, value=4, step=1, label="Maximum bone influences")
                 a_rig_run = gr.Button("Generate Rig & Skinning Data", variant="primary")
