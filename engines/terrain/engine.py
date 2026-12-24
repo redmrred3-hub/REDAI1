@@ -189,7 +189,7 @@ class TerrainEngine:
             config.max_height = 30.0
             config.grass_density = 0.015
         elif any(k in lower for k in ["plains", "field", "grassland", "prairie"]):
-            config.seed = hash(prompt) % 10000
+            config.seed = prompt_seed
             config.max_height = 30.0
             config.grass_density = 0.03
 
