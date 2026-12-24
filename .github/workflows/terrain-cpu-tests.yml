@@ -9,6 +9,8 @@ on:
       - "engines/geometry/**"
       - "engines/texture/**"
       - "exports/**"
+      - "blender/validation/**"
+      - "blender/communication/**"
       - "browser/**"
       - "tests/test_terrain_engine.py"
       - "tests/test_animation_engine.py"
