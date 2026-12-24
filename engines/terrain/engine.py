@@ -4,6 +4,7 @@ from __future__ import annotations
 import logging
 import hashlib
 import time
+import copy
 from types import SimpleNamespace
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -88,7 +89,11 @@ class TerrainEngine:
     def generate_terrain(self, config: Optional[TerrainConfig] = None,
                          prompt: str = "") -> TerrainData:
         """Generate complete terrain from config and optional prompt."""
-        config = config or TerrainConfig()
+        config = copy.deepcopy(config) if config is not None else TerrainConfig()
+        config.size = tuple(int(v) for v in config.size)
+        config.world_size = tuple(float(v) for v in config.world_size)
+        if len(config.size) != 2 or len(config.world_size) != 2:
+            raise ValidationError("Terrain size and world_size must each contain two values.", code="INVALID_TERRAIN_SIZE")
 
         # Apply prompt-based modifications
         if prompt:
@@ -97,10 +102,14 @@ class TerrainEngine:
         started = time.perf_counter()
         log.info(f"Generating terrain: {config.size[0]}x{config.size[1]}, seed={config.seed}")
 
-        if len(config.size) != 2 or min(int(v) for v in config.size) < 8:
+        if min(config.size) < 8:
             raise ValidationError("Terrain size must contain two dimensions of at least 8.", code="INVALID_TERRAIN_SIZE")
-        if config.max_height <= config.min_height:
+        if not np.isfinite(config.world_size).all() or min(config.world_size) <= 0:
+            raise ValidationError("Terrain world_size values must be finite and positive.", code="INVALID_WORLD_SIZE")
+        if not np.isfinite([config.min_height, config.max_height]).all() or config.max_height <= config.min_height:
             raise ValidationError("Terrain max_height must exceed min_height.", code="INVALID_TERRAIN_RANGE")
+        if int(config.lod_levels) < 1 or int(config.lod_levels) > 12:
+            raise ValidationError("Terrain lod_levels must be between 1 and 12.", code="INVALID_LOD_LEVELS")
 
         # 1. Generate deterministic heightmap and apply bounded erosion.
         heightmap = self.procedural.generate_heightmap(config)
@@ -170,7 +179,7 @@ class TerrainEngine:
             config.max_height = 300.0
             config.noise_octaves = 8
         elif any(k in lower for k in ["forest", "woods", "trees", "jungle"]):
-            config.seed = hash(prompt) % 10000
+            config.seed = int.from_bytes(hashlib.sha256(prompt.encode('utf-8')).digest()[:4], 'big') % 10000
             config.tree_density = 0.002
             config.grass_density = 0.02
         elif any(k in lower for k in ["swamp", "marsh", "wetland", "bog"]):
