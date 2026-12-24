@@ -1,6 +1,30 @@
 # RED AI CORE — Default Configuration
 # This file configures the complete 12-stage RED AI CORE platform
 
+# ─── Runtime paths and model datasets ─────────────────────────────────
+paths:
+  workspace: ""
+  assets_dir: assets
+  model_library_dir: model_library
+  exports_dir: exports
+  storage_dir: storage
+  logs_dir: logs
+  backups_dir: backups
+  third_party_dir: third_party
+
+datasets:
+  # ConfigManager auto-discovers the checkpoint under /kaggle/input when present.
+  hunyuan3d_2_1_root: /kaggle/input/datasets/volo000/red-ai-hunyuan3d-2-1-models/Hunyuan3D-2.1
+  shape_subfolder: hunyuan3d-dit-v2-1
+  shape_checkpoint_name: model.fp16.ckpt
+  shape_config_name: config.yaml
+  paint_subfolder: hunyuan3d-paint-pbr-v2-1
+  hunyuan3d_repo_subpath: third_party/Hunyuan3D-2.1
+
+app:
+  environment: auto
+  log_level: INFO
+
 # ─── Environment ──────────────────────────────────────────────────────
 environment: kaggle  # kaggle, local, or production
 verbose: true
@@ -48,21 +72,13 @@ intelligence:
 
 # ─── Stage 3: Text-to-3D Engine ──────────────────────────────────────
 text_to_3d:
-  # T2I settings
+  # Text-to-image front-end. This is separate from Hunyuan image-to-3D.
   default_model_id: stabilityai/sd-turbo
   fallback_model_id: stable-diffusion-v1-5/stable-diffusion-v1-5
   default_steps: 4
   default_guidance_scale: 0.0
   default_seed: 1234
   allow_procedural_fallback: true
-
-  # Image-to-3D settings
-  default_steps: 25
-  default_guidance: 5.0
-  default_octree_resolution: 256
-  default_seed: 1234
-  enable_background_removal: true
-  enable_project_image_colors: true
 
 # ─── Stage 4: Image-to-3D Engine ─────────────────────────────────────
 image_to_3d:
