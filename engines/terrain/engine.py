@@ -169,13 +169,14 @@ class TerrainEngine:
     def _apply_prompt_to_config(self, config: TerrainConfig, prompt: str) -> TerrainConfig:
         """Modify terrain config based on natural language prompt."""
         lower = prompt.lower()
+        prompt_seed = int.from_bytes(hashlib.sha256(prompt.encode("utf-8")).digest()[:4], "big") % 10000
 
         # Biome types
         if any(k in lower for k in ["desert", "sand", "arid", "dunes"]):
-            config.seed = int.from_bytes(hashlib.sha256(prompt.encode("utf-8")).digest()[:4], "big") % 10000
+            config.seed = prompt_seed
             config.max_height = 50.0
         elif any(k in lower for k in ["mountain", "alpine", "peak", "rocky"]):
-            config.seed = int.from_bytes(hashlib.sha256(prompt.encode('utf-8')).digest()[:4], 'big') % 10000
+            config.seed = prompt_seed
             config.max_height = 300.0
             config.noise_octaves = 8
         elif any(k in lower for k in ["forest", "woods", "trees", "jungle"]):
@@ -183,7 +184,7 @@ class TerrainEngine:
             config.tree_density = 0.002
             config.grass_density = 0.02
         elif any(k in lower for k in ["swamp", "marsh", "wetland", "bog"]):
-            config.seed = hash(prompt) % 10000
+            config.seed = prompt_seed
             config.min_height = -10.0
             config.max_height = 30.0
             config.grass_density = 0.015
