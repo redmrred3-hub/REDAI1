@@ -60,7 +60,9 @@ class TerrainInstancing:
         heightmap = terrain_data.heightmap
         h, w = heightmap.shape
         valid_materials = set(config.valid_material_layers) if config.valid_material_layers else set(range(splatmap.shape[-1]))
-        gy, gx = np.gradient(heightmap.astype(np.float32))
+        dx = float(config.world_size[0]) / max(1, w - 1)
+        dz = float(config.world_size[1]) / max(1, h - 1)
+        gy, gx = np.gradient(heightmap.astype(np.float32), dz, dx)
         self._slope_map = np.degrees(np.arctan(np.hypot(gx, gy)))
 
         # Generate grass instances
@@ -131,6 +133,8 @@ class TerrainInstancing:
 
             if not self._is_valid_position(x, z, heightmap, config):
                 continue
+            if int(np.argmax(splatmap[z, x])) not in {1, 2}:
+                continue
 
             # Height at position
             height = heightmap[z, x]
@@ -187,6 +191,8 @@ class TerrainInstancing:
 
             if not self._is_valid_position(x, z, heightmap, config):
                 continue
+            if int(np.argmax(splatmap[z, x])) != 0:
+                continue
 
             height = heightmap[z, x]
 
@@ -197,8 +203,8 @@ class TerrainInstancing:
 
             # Random rotation
             rot_x = self._rng.uniform(0, 3.14159)
-            rot_y = random.uniform(0, 3.14159)
-            rot_z = random.uniform(0, 3.14159)
+            rot_y = self._rng.uniform(0, 3.14159)
+            rot_z = self._rng.uniform(0, 3.14159)
             rot = self._euler_to_quat([rot_x, rot_y, rot_z])
 
             # Scale rocks larger than grass
@@ -231,10 +237,12 @@ class TerrainInstancing:
         while len(instances) < count and attempts < count * 10:
             attempts += 1
 
-            x = random.randint(0, heightmap.shape[1] - 1)
-            z = random.randint(0, heightmap.shape[0] - 1)
+            x = self._rng.randint(0, heightmap.shape[1] - 1)
+            z = self._rng.randint(0, heightmap.shape[0] - 1)
 
             if not self._is_valid_position(x, z, heightmap, config):
+                continue
+            if int(np.argmax(splatmap[z, x])) != 1:
                 continue
 
             height = heightmap[z, x]
@@ -245,11 +253,11 @@ class TerrainInstancing:
                 continue
 
             # Random rotation
-            rot_y = random.uniform(0, 2 * 3.14159)
+            rot_y = self._rng.uniform(0, 2 * 3.14159)
             rot = self._euler_to_quat([0, rot_y, 0])
 
             # Scale
-            scale = random.uniform(2.0, 8.0)
+            scale = self._rng.uniform(2.0, 8.0)
 
             pos = np.array([float(x) / max(1, heightmap.shape[1] - 1) * config.world_size[0] - config.world_size[0] / 2,
                            float(height),
