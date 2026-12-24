@@ -42,7 +42,9 @@ class TerrainMesher:
         for lod_level in range(max(1, int(config.lod_levels))):
             # Preserve the terrain boundary at every LOD and stop before the
             # sampled grid becomes too small to form triangles.
-            factor = min(2 ** lod_level, max(1, min(heightmap.shape) - 1))
+            factor = 2 ** lod_level
+            if factor >= min(heightmap.shape):
+                break
             lod_heightmap = self._subsample_heightmap(heightmap, factor)
             if min(lod_heightmap.shape) < 2:
                 break
