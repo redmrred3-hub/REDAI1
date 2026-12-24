@@ -1,5 +1,6 @@
 """Regression tests for CPU animation blending and preview playback."""
 import numpy as np
+from pathlib import Path
 import pytest
 
 from core.exceptions import ValidationError
@@ -182,3 +183,28 @@ def test_animation_retargeting_preserves_duration(isolated_core):
     assert result.fps == 60
     assert result.duration == 1.0
     assert result.tracks["root"].shape == (60, 7)
+
+
+def test_core_animation_workflow_writes_rig_clip_and_execution_plan(isolated_core, tmp_path):
+    import json
+    import trimesh
+
+    mesh_path = tmp_path / "character.glb"
+    trimesh.creation.icosphere(subdivisions=1, radius=1.0).export(str(mesh_path))
+    result = isolated_core.generate_animation(
+        mesh_path=mesh_path,
+        preset_name="biped_simple",
+        motion_type="walk",
+        speed=1.0,
+        output_dir=tmp_path / "animation_output",
+    )
+    assert result["status"] == "animation_data_created"
+    assert Path(result["rig_bundle"]["weights_path"]).is_file()
+    assert Path(result["animation_clip"]).is_file()
+    assert Path(result["preview_data"]).is_file()
+    plan = json.loads(Path(result["blender_plan"]).read_text(encoding="utf-8"))
+    actions = [item["action"] for item in plan["operations"]]
+    assert "create_armature" in actions
+    assert "animate_object" in actions
+    assert "bake_animation" in actions
+    assert result["live_blender_executed"] is False
