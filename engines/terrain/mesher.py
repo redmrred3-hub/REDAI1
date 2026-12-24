@@ -76,13 +76,14 @@ class TerrainMesher:
             return heightmap
 
         factor = max(1, int(factor))
-        # Strided sampling keeps the final row and column so all LODs span
-        # the same world-space bounds as the source terrain.
-        sampled = np.asarray(heightmap, dtype=np.float32)[::factor, ::factor]
-        if sampled.shape[0] < 2 or sampled.shape[1] < 2:
-            return np.asarray(heightmap, dtype=np.float32)
-        if sampled[-1, -1] != heightmap[-1, -1]:
-            sampled = np.concatenate((sampled, heightmap[-1:, ::factor]), axis=0) if sampled.shape[0] == 1 else sampled
+        source = np.asarray(heightmap, dtype=np.float32)
+        rows = np.arange(0, source.shape[0], factor, dtype=np.int64)
+        cols = np.arange(0, source.shape[1], factor, dtype=np.int64)
+        if rows[-1] != source.shape[0] - 1:
+            rows = np.append(rows, source.shape[0] - 1)
+        if cols[-1] != source.shape[1] - 1:
+            cols = np.append(cols, source.shape[1] - 1)
+        sampled = source[np.ix_(rows, cols)]
         return sampled.astype(np.float32)
 
     def _generate_mesh(self, heightmap: np.ndarray, config: Any, lod_level: int) -> Dict[str, np.ndarray]:
