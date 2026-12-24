@@ -113,3 +113,6 @@ def test_rigging_weights_and_exports_are_valid_json(isolated_core, tmp_path):
 
     operations = isolated_core.rigging.create_rig_in_blender(skeleton, str(tmp_path / "mesh.glb"))
     json.dumps(operations)
+    constraints = [op for op in operations["operations"] if op["action"] == "add_ik_constraint"]
+    assert len(constraints) == len(isolated_core.rigging.presets["biped_simple"].ik_chains)
+    assert all(op["params"]["pole_target"] is None for op in constraints)
