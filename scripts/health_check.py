@@ -23,7 +23,7 @@ def evaluate_health() -> dict:
 
     core_deps_ok = all(
         diag["dependencies"][name]["installed"]
-        for name in ("numpy", "scipy", "PIL", "yaml", "trimesh", "pygltflib", "fastapi", "gradio")
+        for name in ("numpy", "scipy", "PIL", "yaml", "trimesh", "pygltflib", "pymeshlab", "xatlas", "fastapi", "gradio")
     )
     kaggle_ai_ready = bool(
         i23d["cuda_available"]

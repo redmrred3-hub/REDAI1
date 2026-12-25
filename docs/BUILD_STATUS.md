@@ -12,7 +12,7 @@ The selected development repository is `redmrred3-hub/REDAI1` on `main`. Keep th
 - **Geometry and materials:** mesh validation/repair, UV generation, decimation, PBR map generation, image-color projection, AO/curvature guide baking, GLB export. Blender bridge now includes validated Principled BSDF presets for metal, plastic, rubber, wood, ceramic, glass, emissive, and custom materials, with bounded RGBA/roughness/metallic/specular inputs.
 - **Studio/API:** classic light Gradio Studio, FastAPI endpoints, asynchronous task polling, GLB asset preview.
 - **Terrain, rigging, animation:** CPU terrain generation with LODs, biome textures, collision and instance manifests; custom skeleton hierarchies and NPZ skinning weights transferred into Blender vertex groups; validated per-bone animation clip transfer into Blender Actions.
-- **Blender and Unreal preparation:** validated Blender operation plans/bridge, custom armature and weight binding, animation baking/export, and Unreal Engine 5.8 asset bundles. Animated/skinned glTF scenes are preserved rather than flattened by static-mesh re-export. These are not claims of a live Blender or Unreal Editor session.
+- **Blender and asset export:** validated Blender operation plans/bridge, custom armature and weight binding, animation baking/export, and standard GLB/FBX/OBJ/STL output. External application imports remain manual and user-controlled.
 - **Library and recovery:** asset catalog, export history, checkpoints, verified ZIP backup and safe restore.
 
 ## Kaggle setup hardening
@@ -37,7 +37,7 @@ The latest commits on `main` add the following build protections:
 - **Configuration durability:** active Studio settings are restored on restart, config writes are atomic, Hunyuan dataset subpaths are traversal-checked, and Blender bridge port overrides are range-validated.
 - **Library integrity:** asset registration rolls back all copied files on persistence failure; integrity checks report unreadable/corrupt records without crashing the Studio callback; project creation refreshes the visible catalog immediately.
 
-These changes are implementation commits only. Per the current build phase, no new test suite, Kaggle inference, Blender runtime, or Unreal Editor import has been run for this latest batch.
+These changes are implementation commits only. No new test suite, Kaggle inference, or live Blender runtime was run for this latest batch.
 
 ## CPU regression verification
 
@@ -52,7 +52,7 @@ These changes are implementation commits only. Per the current build phase, no n
 | AI understanding and assistant routing | 3 |
 | Terrain generation and exports | 7 |
 | Rigging and animation | 11 |
-| Blender validation/bridge mocks and Unreal export | 23 |
+| Blender validation and bridge mocks | 23 |
 | Browser API and Gradio interface | 2 |
 | Runtime launcher static checks | 3 |
 | Full CPU asset pipeline integration | 1 |
@@ -72,7 +72,7 @@ The passing suites include Hunyuan Paint constructor-failure cleanup, missing Bl
 - Setup remains user-controlled. RED AI does not clone either repository, run publisher setup, download character packs/model weights, or automatically generate a character or animation.
 - Remote Kaggle localhost ports are not reachable from the user's desktop without a separate forwarding/exposure mechanism; RED AI does not create public tunnels.
 
-These are implementation commits only. No tests, CI, character generation, Kimodo motion inference, Blender runtime, or Unreal Editor import were run during this build pass.
+These are implementation commits only. No tests, CI, character generation, Kimodo motion inference, or live Blender runtime were run during this build pass.
 
 ## Remaining runtime verification gates
 
@@ -80,7 +80,6 @@ These checks have **not** been executed by this GitHub build:
 
 1. **Real Kaggle Hunyuan3D-2.1 GPU inference.** A successful CPU/mock test does not prove that the mounted weights load or that a real T4 generation completes. The final GPU gate is `python scripts/kaggle_shape_smoke_test.py --image /kaggle/working/input.png` inside the configured Kaggle GPU session.
 2. **Live Blender execution.** The Blender socket bridge tests use a mock server; they do not prove operations run inside Blender 5.1.1.
-3. **Live Unreal Editor import.** RED AI generates validated asset bundles and import instructions; no live Unreal Editor RPC/import test is claimed.
 
 The CPU build is green. The project is not marked fully runtime-verified until the Kaggle GPU smoke test and any required live application checks pass.
 
@@ -88,6 +87,5 @@ The CPU build is green. The project is not marked fully runtime-verified until t
 
 - `notebooks/RED_AI_Hunyuan3D21_Kaggle_GPU_Smoke_Test.ipynb` — Kaggle notebook that checks the mounted DiT checkpoint and CUDA GPU, prepares the pinned Hunyuan source, creates a small smoke-test input, and invokes real Hunyuan3D-2.1 inference. It does not replace the Kaggle PyTorch/CUDA stack.
 - `scripts/blender_live_smoke_test.py` — isolated Blender 5.1+ GLB export/import round-trip test using a factory scene and temporary files; it does not alter a user's saved project.
-- `scripts/unreal_live_import_smoke.py` — Unreal Editor Python test that imports a supplied GLB and verifies imported assets exist. The UE GLTF/Interchange importer and Editor Python support must be enabled.
 
 These launchers are committed and ready, but have **not** been executed in their respective runtime environments. The final testing phase remains intentionally separate from this build phase.

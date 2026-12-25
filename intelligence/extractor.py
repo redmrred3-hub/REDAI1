@@ -237,6 +237,5 @@ def extract_parameters(prompt: str = "") -> Dict[str, Any]:
         "asset_name": asset_name,
         "wants_more_detail": wants_detail,
         "wants_optimization": wants_opt,
-        "wants_unreal": "unreal" in lower or "ue5" in lower or "fbx" in lower,
         **extra_hints,
     }

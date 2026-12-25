@@ -1,6 +1,6 @@
 # RED AI CORE
 
-**RED AI** is a modular AI-powered 3D creation, mesh processing, PBR material generation, Unreal Engine 5.8 preparation, and Blender 5.1 automation platform.
+**RED AI** is a modular AI-powered 3D creation, mesh processing, PBR material generation, character animation, and Blender 5.1 automation platform. It exports standard GLB/FBX/OBJ/STL files for manual import into other applications.
 
 ---
 
@@ -15,9 +15,9 @@
 | **5** | 3D Geometry Engine | [engines/geometry/](engines/geometry/) | Mesh inspection, NaN/floater/degenerate repair, normal fixing, UV generation (`xatlas` / box projection), vertex AO & curvature baking, decimation, validated GLB/OBJ/PLY/STL export |
 | **6** | PBR Texture & Material Engine | [engines/texture/](engines/texture/) | Staged `Hunyuan3D-Paint` adapter + UV-space geometric AO/curvature raster baker + PBR map generator & `pygltflib` GLB packer + Cycles baking |
 | **7** | Browser Studio & Gradio UI | [browser/](browser/) | Classic light Gradio Studio (`browser/app.py`, default launcher) + FastAPI service (`browser/server.py`) with multi-mesh/node GLB 3D viewport |
-| **8** | Blender 5.1 Intelligence | [blender/operations/](blender/operations/), [blender/validation/](blender/validation/) | Natural-language → allowlisted `bpy` actions: Hard Ops/BoxCutter workflows, armature rigging, keyframe & NLA animation baking, Cycles AO/Normal/Combined baking, preview rendering, and UE5 FBX export |
+| **8** | Blender 5.1 Intelligence | [blender/operations/](blender/operations/), [blender/validation/](blender/validation/) | Natural-language → allowlisted `bpy` actions: Hard Ops/BoxCutter workflows, armature rigging, keyframe & NLA animation baking, Cycles AO/Normal/Combined baking, preview rendering, and standard FBX/GLB export |
 | **9** | Blender 5.1 Controller & Bridge | [blender/controller/](blender/controller/), [blender/communication/](blender/communication/) | Blender detection, TCP JSON socket bridge (`bpy.app.timers` main-thread execution), headless/GUI launch, queue & recovery |
-| **10** | Unreal Engine 5.8 Exporter | [exports/unreal_exporter.py](exports/unreal_exporter.py) | `SM_`/`M_` naming conventions, meter→cm scale validation, UV/triangle checks, GLB/OBJ (+ FBX via Blender), UE 5.8 import report |
+| **10** | Standard Asset Export | Blender bridge export actions | GLB, FBX, OBJ, and STL files; external application import is user-controlled |
 | **11** | Model Library | [model_library/](model_library/) | SQLite catalog + JSON sidecars, project folders, SHA256 asset metadata, search, export history |
 | **12** | Automation & Recovery | [storage/](storage/) | Atomic checkpoints, explicit SHA256-verified ZIP backups, Zip-Slip-safe restore, Kaggle temporary 20 GB disk monitoring |
 
@@ -108,14 +108,14 @@ The terrain, rigging, and animation regression tests are wired into GitHub Actio
 python -m pytest -q tests/test_terrain_engine.py tests/test_animation_engine.py
 ```
 
-These tests do not replace the separate Kaggle GPU inference, live Blender bridge, or Unreal Editor import checks.
+These checks do not replace the final user-run Kaggle GPU inference and live Blender bridge checks. External application imports are performed manually by the user.
 
 ## Verification & Honesty Notes
 
 - The original extensionless `RED-AI-CORE` notebook has been preserved untouched.
 - Hunyuan3D-2.1 shape weights (`hunyuan3d-dit-v2-1`) are image-conditioned, **not** text-conditioned; Text-to-3D runs a two-stage `Text → Image → 3D` workflow on GPU or an explicitly tagged `procedural_offline_synthesizer` fallback on CPU.
 - Hunyuan3D-Paint requires compiled C++/CUDA extensions (`custom_rasterizer`, `mesh_inpaint_processor`), paint weights, and >15.5 GB VRAM; when unavailable on T4, RED AI explicitly reports the gap and uses its UV-aware procedural PBR map packer.
-- Unreal Engine 5.8 integration produces validated asset bundles and import manifests; no live Unreal Editor RPC control is claimed.
+- RED AI produces standard GLB/FBX/OBJ/STL exports. It does not connect to or automate Unreal Engine; import exported files manually in the target application.
 - See [documentation/COMPATIBILITY_AND_HARDWARE.md](documentation/COMPATIBILITY_AND_HARDWARE.md) and [documentation/VERIFICATION_STATUS.md](documentation/VERIFICATION_STATUS.md) for detailed checks.
 
 ### Kaggle Hunyuan shape smoke test
@@ -134,6 +134,5 @@ The build includes separate launchers for the final runtime verification phase:
 
 - [Kaggle Hunyuan3D-2.1 GPU smoke-test notebook](notebooks/RED_AI_Hunyuan3D21_Kaggle_GPU_Smoke_Test.ipynb)
 - [Live Blender 5.1+ GLB round-trip test](scripts/blender_live_smoke_test.py)
-- [Live Unreal Engine Editor GLB import test](scripts/unreal_live_import_smoke.py)
 
 These are prepared for the final testing phase and are not reported as passed until executed in their real environments.
