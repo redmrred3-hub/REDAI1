@@ -48,8 +48,18 @@ def checkout(repo_dir: Path) -> Path:
         repo_dir.parent.mkdir(parents=True, exist_ok=True)
         run(["git", "clone", "--branch", "main", REPO_URL, str(repo_dir)])
     else:
+        # Kaggle must always build from the single canonical main branch.
+        # Switching branches is intentionally non-destructive: Git refuses if
+        # the current checkout has conflicting uncommitted changes.
         run(["git", "fetch", "origin", "main"], cwd=repo_dir)
+        run(["git", "switch", "main"], cwd=repo_dir)
         run(["git", "pull", "--ff-only", "origin", "main"], cwd=repo_dir)
+
+    branch = subprocess.check_output(
+        ["git", "branch", "--show-current"], cwd=repo_dir, text=True
+    ).strip()
+    if branch != "main":
+        raise RuntimeError(f"Expected canonical branch 'main', found '{branch}'.")
     return repo_dir.resolve()
 
 
