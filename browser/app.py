@@ -1395,6 +1395,10 @@ def main():
         "share": share,
         "show_error": True,
     }
+    if "allowed_paths" in launch_params:
+        output_dir = str(core.config.path("output_dir").resolve())
+        workspace_dir = str(core.config.path("workspace").resolve())
+        launch_kwargs["allowed_paths"] = [output_dir, workspace_dir]
     if "theme" not in inspect.signature(gr.Blocks.__init__).parameters and "theme" in launch_params:
         launch_kwargs["theme"] = gr.themes.Base()
     if "css" not in inspect.signature(gr.Blocks.__init__).parameters and "css" in launch_params:

@@ -98,9 +98,15 @@ def launch_humanoit(config) -> Dict[str, Any]:
     """Start an already-installed local Humanoit checkout; never clone or install it."""
     status = inspect_humanoit(config)
     if status["environment"] == "Kaggle":
-        raise RuntimeError(
-            "Humanoit launch is local-workstation only in this integration. Configure a separately hosted editor URL in RED AI; Kaggle does not expose your desktop localhost."
-        )
+        from urllib.parse import urlsplit
+        parsed = urlsplit(status["editor_url"])
+        host = (parsed.hostname or "").lower()
+        if parsed.scheme not in {"http", "https"} or not parsed.netloc or host in {"localhost", "127.0.0.1", "::1"}:
+            raise RuntimeError(
+                "Kaggle cannot launch your desktop editor or expose its localhost. Configure a reachable HTTPS/HTTP URL for a separately hosted Humanoit instance, then open that URL in your browser."
+            )
+        return {"started": False, "already_running": None, "remote": True, "url": status["editor_url"],
+                "note": "Remote editor URL returned; RED AI does not create a tunnel or host Humanoit."}
     if not status["repository_exists"]:
         raise RuntimeError("Set the path to an existing Humanoit checkout first. RED AI will not clone it automatically.")
     if not status["package_json_exists"] or not status["dev_script_exists"]:
