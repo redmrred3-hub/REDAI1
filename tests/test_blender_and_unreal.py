@@ -655,6 +655,29 @@ def test_custom_skinning_weight_bundle_path_validation(tmp_path):
         }, allowed_roots=[tmp_path / "outside"])
 
 
+def test_wave_uses_only_an_armature_associated_with_the_target_mesh():
+    from types import SimpleNamespace
+    from blender.communication.bridge_server import _associated_armature
+
+    linked = SimpleNamespace(type="ARMATURE", name="LinkedRig")
+    unrelated = SimpleNamespace(type="ARMATURE", name="UnrelatedRig")
+    mesh_parented = SimpleNamespace(type="MESH", parent=linked, modifiers=[])
+    mesh_modified = SimpleNamespace(
+        type="MESH",
+        parent=None,
+        modifiers=[SimpleNamespace(type="ARMATURE", object=linked)],
+    )
+    mesh_unrigged = SimpleNamespace(
+        type="MESH",
+        parent=None,
+        modifiers=[SimpleNamespace(type="BEVEL", object=unrelated)],
+    )
+
+    assert _associated_armature(mesh_parented) is linked
+    assert _associated_armature(mesh_modified) is linked
+    assert _associated_armature(mesh_unrigged) is None
+
+
 def test_rigged_wave_targets_named_biped_arm_bone(isolated_core):
     plan = isolated_core.blender_intelligence.translate(
         "Create a crate, add a biped rig armature, and animate a wave for 72 frames at 30 fps"
