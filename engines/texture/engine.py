@@ -22,6 +22,32 @@ from engines.texture.pbr_generator import (
 log = logging.getLogger("red_ai.texture")
 
 
+def _unique_asset_path(parent: Path, stem: str, suffix: str, sidecar_suffixes: tuple[str, ...] = ()) -> Path:
+    """Choose a fresh output path while preserving any earlier mesh/texture bundle."""
+    parent.mkdir(parents=True, exist_ok=True)
+    index = 1
+    while True:
+        candidate_stem = stem if index == 1 else f"{stem}_{index}"
+        candidate = parent / f"{candidate_stem}{suffix}"
+        sidecars = [parent / f"{candidate_stem}{item}" for item in sidecar_suffixes]
+        if not candidate.exists() and not any(path.exists() for path in sidecars):
+            return candidate
+        index += 1
+
+
+def _unique_directory(parent: Path, stem: str) -> Path:
+    parent.mkdir(parents=True, exist_ok=True)
+    index = 1
+    while True:
+        name = stem if index == 1 else f"{stem}_{index}"
+        candidate = parent / name
+        try:
+            candidate.mkdir(exist_ok=False)
+            return candidate
+        except FileExistsError:
+            index += 1
+
+
 class MaterialTextureEngine:
     """Applies Hunyuan3D-Paint multiview PBR (when feasible) or UV-aware procedural PBR maps.
     Also integrates with Blender 5.1 bridge for real-texturing workflow."""
@@ -219,8 +245,15 @@ class MaterialTextureEngine:
             bool(self.core.config.get("texture.prefer_hunyuan_paint", False))
             if prefer_hunyuan_paint is None else bool(prefer_hunyuan_paint)
         )
-        out_glb = Path(output_path) if output_path else (
-            self.core.config.path("exports_dir") / f"{src.stem}_textured.glb"
+        out_glb = (
+            Path(output_path)
+            if output_path
+            else _unique_asset_path(
+                self.core.config.path("exports_dir"),
+                f"{src.stem}_textured",
+                ".glb",
+                sidecar_suffixes=("_textures",),
+            )
         )
         out_glb.parent.mkdir(parents=True, exist_ok=True)
         paint_status = self.hunyuan_paint_status()
@@ -315,10 +348,11 @@ class MaterialTextureEngine:
         src = self.core._stage_mesh_input(mesh_path) if hasattr(self.core, "_stage_mesh_input") else Path(mesh_path).expanduser().resolve()
         if not src.is_file():
             raise FileNotFoundError(f"Mesh not found: {src}")
-        out_dir = self.core.files.ensure_safe_path(
-            Path(output_dir) if output_dir else self.core.config.path("exports_dir") / f"{src.stem}_baked"
-        )
-        out_dir.mkdir(parents=True, exist_ok=True)
+        if output_dir is not None:
+            out_dir = self.core.files.ensure_safe_path(Path(output_dir))
+            out_dir.mkdir(parents=True, exist_ok=True)
+        else:
+            out_dir = _unique_directory(self.core.config.path("exports_dir"), f"{src.stem}_baked")
 
         if use_blender_bridge:
             try:
@@ -402,7 +436,12 @@ class MaterialTextureEngine:
         destination = (
             Path(output_path).expanduser()
             if output_path is not None
-            else self.core.config.path("exports_dir") / f"{source.stem}_textured.glb"
+            else _unique_asset_path(
+                self.core.config.path("exports_dir"),
+                f"{source.stem}_textured",
+                ".glb",
+                sidecar_suffixes=("_textures",),
+            )
         )
         destination.parent.mkdir(parents=True, exist_ok=True)
 
