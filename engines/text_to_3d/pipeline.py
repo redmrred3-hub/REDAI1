@@ -655,6 +655,16 @@ class TextTo3DEngine:
             except Exception as exc:
                 neural_error = f"{type(exc).__name__}: {exc}"
                 log.warning("Neural Text->Image->3D pipeline failed (%s).", neural_error)
+                fatal_configuration_codes = {
+                    "INVALID_T2I_CONFIGURATION",
+                    "INVALID_GENERATION_CONFIGURATION",
+                    "INVALID_GENERATION_PARAMETER",
+                    "INVALID_EXPORT_FORMAT",
+                    "INVALID_EXPORT_CONFIGURATION",
+                    "INVALID_DIMENSIONS",
+                }
+                if getattr(exc, "code", None) in fatal_configuration_codes:
+                    raise
                 if not allow_fallback:
                     raise GenerationError(f"Neural Text-to-3D failed: {neural_error}", code="NEURAL_T23D_FAILED") from exc
 
