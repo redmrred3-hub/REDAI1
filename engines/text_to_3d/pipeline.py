@@ -262,6 +262,7 @@ class TextTo3DEngine:
     def __init__(self, core: Any):
         self.core = core
         self._t2i_is_turbo = True
+        self._t2i_loaded_model_id: Optional[str] = None
         self._register_t2i()
 
     def _register_t2i(self) -> None:
@@ -291,10 +292,12 @@ class TextTo3DEngine:
                 load_kw["variant"] = "fp16"
             pipe = AutoPipelineForText2Image.from_pretrained(model_id, **load_kw)
             self._t2i_is_turbo = "turbo" in model_id.lower()
+            self._t2i_loaded_model_id = model_id
         except Exception as exc:
             log.warning("Primary T2I '%s' unavailable (%s); trying fallback '%s'", model_id, exc, fallback_id)
             pipe = AutoPipelineForText2Image.from_pretrained(fallback_id, torch_dtype=torch.float16, low_cpu_mem_usage=True)
             self._t2i_is_turbo = "turbo" in fallback_id.lower()
+            self._t2i_loaded_model_id = fallback_id
 
         if hasattr(pipe, "enable_attention_slicing"):
             try:
@@ -359,28 +362,61 @@ class TextTo3DEngine:
         height = _config_int("generation.text_to_image.height", 512, 256, 1024)
         if width % 8 or height % 8:
             raise GenerationError("Text-to-image width and height must be multiples of 8.", code="INVALID_T2I_CONFIGURATION")
-        turbo = self._t2i_is_turbo
+        primary_model_id = str(
+            self.core.config.get("generation.text_to_image.model_id", self.core.config.get("text_to_3d.default_model_id", "stabilityai/sd-turbo"))
+        )
+        fallback_model_id = str(
+            self.core.config.get("generation.text_to_image.fallback_model_id", self.core.config.get("text_to_3d.fallback_model_id", "stable-diffusion-v1-5/stable-diffusion-v1-5"))
+        )
+        primary_turbo = "turbo" in primary_model_id.lower()
+        fallback_turbo = "turbo" in fallback_model_id.lower()
+
         steps = _config_int(
             "generation.text_to_image.steps",
-            int(self.core.config.get("text_to_3d.default_steps", 4)) if turbo else 22,
+            int(self.core.config.get("text_to_3d.default_steps", 4)) if primary_turbo else 22,
             1,
-            12 if turbo else 50,
+            50,
         )
-        guidance_value = self.core.config.get(
+        fallback_steps = _config_int(
+            "generation.text_to_image.fallback_steps",
+            4 if fallback_turbo else 22,
+            1,
+            50,
+        )
+
+        def _config_float(name: str, default: float) -> float:
+            value = self.core.config.get(name, default)
+            try:
+                parsed_value = float(value)
+            except (TypeError, ValueError, OverflowError) as exc:
+                raise GenerationError(f"{name} must be between 0 and 20.", code="INVALID_T2I_CONFIGURATION") from exc
+            if not np.isfinite(parsed_value) or not 0.0 <= parsed_value <= 20.0:
+                raise GenerationError(f"{name} must be between 0 and 20.", code="INVALID_T2I_CONFIGURATION")
+            return parsed_value
+
+        guidance = _config_float(
             "generation.text_to_image.guidance_scale",
-            self.core.config.get("text_to_3d.default_guidance_scale", 0.0) if turbo else 7.0,
+            self.core.config.get("text_to_3d.default_guidance_scale", 0.0) if primary_turbo else 7.0,
         )
-        try:
-            guidance = float(guidance_value)
-        except (TypeError, ValueError, OverflowError) as exc:
-            raise GenerationError("Text-to-image guidance must be between 0 and 20.", code="INVALID_T2I_CONFIGURATION") from exc
-        if not np.isfinite(guidance) or not 0.0 <= guidance <= 20.0:
-            raise GenerationError("Text-to-image guidance must be between 0 and 20.", code="INVALID_T2I_CONFIGURATION")
+        fallback_guidance = _config_float(
+            "generation.text_to_image.fallback_guidance_scale",
+            0.0 if fallback_turbo else 7.0,
+        )
 
         import torch
 
         with self.core.models.lease(self.T2I_MODEL_NAME, require_cuda=True) as pipe:
             try:
+                loaded_model_id = self._t2i_loaded_model_id or primary_model_id
+                using_fallback = loaded_model_id != primary_model_id
+                turbo = self._t2i_is_turbo
+                selected_steps = fallback_steps if using_fallback else steps
+                selected_guidance = fallback_guidance if using_fallback else guidance
+                if turbo and selected_steps > 12:
+                    raise GenerationError(
+                        "A Turbo text-to-image model supports at most 12 inference steps.",
+                        code="INVALID_T2I_CONFIGURATION",
+                    )
                 if enhance_prompt:
                     styled_prompt = enhance_3d_prompt(
                         prompt=prompt,
@@ -401,8 +437,8 @@ class TextTo3DEngine:
                 inf_ctx = torch.inference_mode() if hasattr(torch, "inference_mode") else contextlib.nullcontext()
                 call_kw: Dict[str, Any] = {
                     "prompt": styled_prompt,
-                    "num_inference_steps": steps,
-                    "guidance_scale": guidance,
+                    "num_inference_steps": selected_steps,
+                    "guidance_scale": selected_guidance,
                     "width": width,
                     "height": height,
                     "generator": gen,
