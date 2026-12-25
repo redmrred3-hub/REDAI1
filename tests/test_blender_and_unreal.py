@@ -947,3 +947,46 @@ def test_texture_bake_validation_rejects_mixed_invalid_types(tmp_path: Path):
             }},
             allowed_roots=[tmp_path],
         )
+
+
+def test_apply_pbr_textures_validation_and_path_safety(tmp_path: Path):
+    from PIL import Image
+
+    maps_dir = tmp_path / "pbr_maps"
+    maps_dir.mkdir()
+    albedo = maps_dir / "albedo.png"
+    normal = maps_dir / "normal.png"
+    Image.new("RGB", (8, 8), (128, 64, 32)).save(albedo)
+    Image.new("RGB", (8, 8), (128, 128, 255)).save(normal)
+
+    result = validate_blender_operation(
+        {"action": "apply_pbr_textures", "params": {
+            "object_name": "TestMesh",
+            "maps": {"albedo": str(albedo), "normal": str(normal)},
+        }},
+        allowed_roots=[tmp_path],
+    )
+    assert result["params"]["maps"]["albedo"] == str(albedo.resolve())
+    assert result["params"]["maps"]["normal"] == str(normal.resolve())
+
+    with pytest.raises(ValidationError):
+        validate_blender_operation(
+            {"action": "apply_pbr_textures", "params": {
+                "object_name": "TestMesh", "maps": {"albedo": str(maps_dir / "missing.png")},
+            }},
+            allowed_roots=[tmp_path],
+        )
+    with pytest.raises(SecurityError):
+        validate_blender_operation(
+            {"action": "apply_pbr_textures", "params": {
+                "object_name": "TestMesh", "maps": {"albedo": str(albedo)},
+            }},
+            allowed_roots=[tmp_path / "different_root"],
+        )
+    with pytest.raises(ValidationError):
+        validate_blender_operation(
+            {"action": "apply_pbr_textures", "params": {
+                "object_name": "TestMesh", "maps": {"height": str(albedo)},
+            }},
+            allowed_roots=[tmp_path],
+        )
