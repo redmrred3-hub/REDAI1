@@ -39,6 +39,9 @@ class ModelManager:
         self.clear_cache_between_stages = clear_cache_between_stages
         self._registry: Dict[str, ManagedModel] = {}
         self._lock = threading.RLock()
+        # Separate execution lock serializes model swaps/inference while allowing
+        # status and telemetry snapshots to read registry state during inference.
+        self._execution_lock = threading.RLock()
 
     def register(
         self,
@@ -63,7 +66,7 @@ class ModelManager:
             )
 
     def acquire(self, name: str, require_cuda: bool = True) -> Any:
-        with self._lock:
+        with self._execution_lock, self._lock:
             if name not in self._registry:
                 raise ModelLoadError(f"Model '{name}' is not registered.", code="MODEL_NOT_REGISTERED")
             entry = self._registry[name]
@@ -117,7 +120,7 @@ class ModelManager:
     @contextmanager
     def exclusive(self):
         """Serialize an unmanaged GPU stage against all registered model lifecycles."""
-        with self._lock:
+        with self._execution_lock:
             yield
 
     @contextmanager
@@ -127,12 +130,13 @@ class ModelManager:
         This prevents another stage from unloading or replacing the model while
         an inference request is still using it.
         """
-        with self._lock:
-            instance = self.acquire(name, require_cuda=require_cuda)
+        with self._execution_lock:
+            with self._lock:
+                instance = self.acquire(name, require_cuda=require_cuda)
             yield instance
 
     def unload(self, name: str) -> bool:
-        with self._lock:
+        with self._execution_lock, self._lock:
             entry = self._registry.get(name)
             if not entry or not entry.is_loaded:
                 return False
@@ -155,7 +159,7 @@ class ModelManager:
 
     def unload_all(self) -> int:
         count = 0
-        with self._lock:
+        with self._execution_lock, self._lock:
             for name in list(self._registry.keys()):
                 if self.unload(name):
                     count += 1
