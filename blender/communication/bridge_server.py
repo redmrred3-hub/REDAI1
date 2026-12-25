@@ -1070,32 +1070,50 @@ def execute_bpy_action(action: str, params: Dict[str, Any], confirmed: bool = Fa
         unknown = sorted(set(tracks) - {bone.name for bone in arm.data.bones})
         if unknown:
             return {"ok": False, "error": f"Animation references bones absent from the armature: {unknown[:8]}"}
+        if not tracks:
+            return {"ok": False, "error": "apply_animation_clip requires at least one bone track."}
+
         scene = bpy.context.scene
-        frame_start = max(1, int(params.get("frame_start", 1)))
-        fps = max(12, min(120, int(params.get("fps", 24))))
-        scene.render.fps = fps
-        scene.frame_start = frame_start
-        scene.frame_end = frame_start + max(len(samples) for samples in tracks.values()) - 1
-        arm.animation_data_create()
+        frame_start = int(params.get("frame_start", 1))
+        fps = int(params.get("fps", 24))
         action_name = str(params.get("action_name", "RED_AI_Animation"))[:64]
-        action = bpy.data.actions.new(name=action_name)
-        arm.animation_data.action = action
-        for bone_name, samples in tracks.items():
-            pose_bone = arm.pose.bones[bone_name]
-            pose_bone.rotation_mode = "QUATERNION"
-            for sample_index, sample in enumerate(samples):
-                frame = frame_start + sample_index
-                pose_bone.location = tuple(float(v) for v in sample[:3])
-                pose_bone.rotation_quaternion = (float(sample[6]), float(sample[3]), float(sample[4]), float(sample[5]))
-                pose_bone.keyframe_insert(data_path="location", frame=frame, group=bone_name)
-                pose_bone.keyframe_insert(data_path="rotation_quaternion", frame=frame, group=bone_name)
-        if hasattr(action, "fcurves"):
-            interpolation = str(params.get("interpolation", "LINEAR")).upper()
-            for curve in action.fcurves:
-                for key in curve.keyframe_points:
-                    key.interpolation = interpolation
-        scene.frame_set(frame_start)
-        return {"ok": True, "armature_name": arm.name, "action_name": action.name,
+        interpolation = str(params.get("interpolation", "LINEAR")).upper()
+        previous_action = arm.animation_data.action if arm.animation_data else None
+        previous_frame = scene.frame_current
+        previous_range = (scene.frame_start, scene.frame_end)
+        previous_fps = scene.render.fps
+        new_action = None
+        try:
+            arm.animation_data_create()
+            new_action = bpy.data.actions.new(name=action_name)
+            arm.animation_data.action = new_action
+            for bone_name, samples in tracks.items():
+                pose_bone = arm.pose.bones[bone_name]
+                pose_bone.rotation_mode = "QUATERNION"
+                for sample_index, sample in enumerate(samples):
+                    frame = frame_start + sample_index
+                    pose_bone.location = tuple(float(v) for v in sample[:3])
+                    pose_bone.rotation_quaternion = (float(sample[6]), float(sample[3]), float(sample[4]), float(sample[5]))
+                    pose_bone.keyframe_insert(data_path="location", frame=frame, group=bone_name)
+                    pose_bone.keyframe_insert(data_path="rotation_quaternion", frame=frame, group=bone_name)
+            if hasattr(new_action, "fcurves"):
+                for curve in new_action.fcurves:
+                    for key in curve.keyframe_points:
+                        key.interpolation = interpolation
+            scene.render.fps = fps
+            scene.frame_start = frame_start
+            scene.frame_end = frame_start + len(next(iter(tracks.values()))) - 1
+            scene.frame_set(frame_start)
+        except Exception as exc:
+            arm.animation_data.action = previous_action
+            scene.render.fps = previous_fps
+            scene.frame_start, scene.frame_end = previous_range
+            scene.frame_set(previous_frame)
+            if new_action is not None and new_action.users == 0:
+                bpy.data.actions.remove(new_action)
+            return {"ok": False, "error": f"Animation clip application failed; prior action and scene timing were restored: {exc}"}
+
+        return {"ok": True, "armature_name": arm.name, "action_name": new_action.name,
                 "bone_tracks": len(tracks), "frame_start": scene.frame_start,
                 "frame_end": scene.frame_end, "fps": scene.render.fps}
 
