@@ -369,14 +369,20 @@ class HunyuanImageTo3DEngine:
         octree_val = _validated_int("octree_resolution", octree_resolution, self.core.config.get("image_to_3d.default_octree_resolution", 256), 64, 512)
         chunks_val = _validated_int("num_chunks", num_chunks, self.core.config.get("image_to_3d.default_num_chunks", 8000), 1, 100000)
         seed_val = _validated_int("seed", seed, self.core.config.get("image_to_3d.default_seed", 1234), 0, 4294967295)
+        if not isinstance(process_geometry, bool) or not isinstance(project_colors, bool):
+            raise GenerationError("process_geometry and project_colors must be booleans.", code="INVALID_GENERATION_PARAMETER")
+
         if export_formats is None:
-            configured_formats = self.core.config.get("geometry.default_export_formats", ["glb", "obj"])
-            if not isinstance(configured_formats, (list, tuple)) or not configured_formats:
-                raise GenerationError(
-                    "geometry.default_export_formats must be a non-empty list.",
-                    code="INVALID_EXPORT_CONFIGURATION",
-                )
-            requested_formats = list(configured_formats)
+            if process_geometry:
+                configured_formats = self.core.config.get("geometry.default_export_formats", ["glb", "obj"])
+                if not isinstance(configured_formats, (list, tuple)) or not configured_formats:
+                    raise GenerationError(
+                        "geometry.default_export_formats must be a non-empty list.",
+                        code="INVALID_EXPORT_CONFIGURATION",
+                    )
+                requested_formats = list(configured_formats)
+            else:
+                requested_formats = ["glb"]
         else:
             if not isinstance(export_formats, (list, tuple)) or not export_formats:
                 raise GenerationError("export_formats must be a non-empty list.", code="INVALID_EXPORT_FORMAT")
@@ -394,8 +400,6 @@ class HunyuanImageTo3DEngine:
                 f"Unsupported export format(s): {', '.join(unsupported)}.",
                 code="INVALID_EXPORT_FORMAT",
             )
-        if not isinstance(process_geometry, bool) or not isinstance(project_colors, bool):
-            raise GenerationError("process_geometry and project_colors must be booleans.", code="INVALID_GENERATION_PARAMETER")
         if not process_geometry and any(fmt != "glb" for fmt in normalized_formats):
             raise GenerationError(
                 "Additional export formats require process_geometry=True.",
