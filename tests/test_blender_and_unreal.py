@@ -855,3 +855,17 @@ def test_unreal_gltf_dependency_copy_reports_external_resources(tmp_path):
     )
     assert len(warnings) == 1
     assert "External glTF dependency was not bundled" in warnings[0]
+
+
+
+def test_unreal_gltf_dependency_copy_rejects_encoded_backslash_traversal(tmp_path):
+    from types import SimpleNamespace
+    from exports.unreal_exporter import _copy_gltf_dependencies
+
+    with pytest.raises(ValidationError) as exc_info:
+        _copy_gltf_dependencies(
+            tmp_path / "scene.gltf",
+            tmp_path / "bundle",
+            ([SimpleNamespace(uri="..%5Coutside.bin")],),
+        )
+    assert exc_info.value.code == "UE_GLTF_DEPENDENCY"

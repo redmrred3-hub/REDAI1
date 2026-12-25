@@ -17,25 +17,25 @@ This report separates implemented subsystems, automated CPU verification, and ru
 
 ## 2. Automated CPU regression — PASS
 
-GitHub Actions run **51719694060** completed successfully on Python 3.11.
+GitHub Actions run **51723985078** completed successfully on Python 3.11.
 
-**73 tests passed across 10 suites:**
+**76 tests passed across 10 suites:**
 
 | Test file | Passed |
 |---|---:|
 | `tests/test_core_and_config.py` | 9 |
-| `tests/test_engines_3d.py` | 15 |
+| `tests/test_engines_3d.py` | 16 |
 | `tests/test_intelligence.py` | 3 |
 | `tests/test_terrain_engine.py` | 7 |
 | `tests/test_animation_engine.py` | 11 |
-| `tests/test_blender_and_unreal.py` | 20 |
+| `tests/test_blender_and_unreal.py` | 22 |
 | `tests/test_browser_interface.py` | 2 |
 | `tests/test_runtime_launchers.py` | 3 |
 | `tests/test_full_integration.py` | 1 |
 | `tests/test_library_and_recovery.py` | 2 |
-| **Total** | **73** |
+| **Total** | **76** |
 
-The latest regression run verifies texture-bake fallback when Blender output files are missing and fail-closed behavior when Unreal glTF metadata cannot be inspected. All 10 GitHub Actions jobs passed. These are CPU tests and mocks; they do not prove real Hunyuan inference, live Blender execution, or Unreal Editor import.
+The passing regressions cover Hunyuan Paint cleanup after constructor failure, missing Blender bake-output fallback, fail-closed glTF metadata inspection, URI-safe dependency bundling, and Kaggle GPU launcher cleanup. All 10 GitHub Actions jobs passed. These are CPU tests and mocks; they do not prove real Hunyuan inference, live Blender execution, or Unreal Editor import.
 
 ## 3. Hunyuan3D-2.1 GPU verification — NOT YET RUN
 
@@ -59,7 +59,7 @@ python scripts/kaggle_shape_smoke_test.py --image /kaggle/working/input.png
 
 ## 5. Verification summary
 
-- **CPU regression:** PASS — 63/63 tests (GitHub Actions run 51714127781).
+- **CPU regression:** PASS — 76/76 tests (GitHub Actions run 51723985078).
 - **Browser/API construction:** PASS in CI.
 - **Mocked Hunyuan adapter and CPU geometry/PBR:** PASS in CI.
 - **Real Hunyuan3D-2.1 GPU generation:** pending Kaggle runtime.

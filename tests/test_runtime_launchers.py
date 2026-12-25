@@ -54,3 +54,6 @@ def test_live_smoke_tests_are_non_destructive():
     assert 'if not bpy.app.background:' in blender
     assert 'read_factory_settings(use_empty=True)' in blender
     assert 'task.replace_existing = False' in unreal
+    shape = (ROOT / "scripts" / "kaggle_shape_smoke_test.py").read_text(encoding="utf-8")
+    assert "del pipeline" in shape
+    assert "torch.cuda.empty_cache()" in shape

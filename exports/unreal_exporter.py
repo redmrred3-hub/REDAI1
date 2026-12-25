@@ -3,10 +3,9 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 import json
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any, Dict, List, Optional
 from urllib.parse import unquote, urlsplit
-
 
 from core.exceptions import ValidationError
 
@@ -31,8 +30,16 @@ def _copy_gltf_dependencies(source_file: Path, destination_dir: Path, resources:
                     code="UE_GLTF_DEPENDENCY",
                 )
             decoded_path = unquote(parsed.path)
-            relative_path = Path(decoded_path)
-            if relative_path.is_absolute() or not relative_path.parts or ".." in relative_path.parts:
+            uri_path = PurePosixPath(decoded_path)
+            relative_path = Path(*uri_path.parts)
+            if (
+                decoded_path.startswith("/")
+                or "\\" in decoded_path
+                or relative_path.is_absolute()
+                or bool(relative_path.drive)
+                or not uri_path.parts
+                or ".." in uri_path.parts
+            ):
                 raise ValidationError(
                     f"Animated glTF dependency path is unsafe: {uri}",
                     code="UE_GLTF_DEPENDENCY",
