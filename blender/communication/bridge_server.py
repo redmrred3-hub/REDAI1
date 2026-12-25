@@ -1082,6 +1082,18 @@ def execute_bpy_action(action: str, params: Dict[str, Any], confirmed: bool = Fa
         previous_frame = scene.frame_current
         previous_range = (scene.frame_start, scene.frame_end)
         previous_fps = scene.render.fps
+        # Snapshot pose-channel state as well as the active action. Keyframe insertion
+        # can fail midway; restoring only the action would leave the visible pose
+        # and rotation modes changed even though the operation reported failure.
+        previous_pose_state = {
+            bone.name: (
+                bone.rotation_mode,
+                tuple(float(v) for v in bone.location),
+                tuple(float(v) for v in bone.rotation_quaternion),
+            )
+            for bone in arm.pose.bones
+            if bone.name in tracks
+        }
         new_action = None
         try:
             arm.animation_data_create()
@@ -1106,6 +1118,12 @@ def execute_bpy_action(action: str, params: Dict[str, Any], confirmed: bool = Fa
             scene.frame_set(frame_start)
         except Exception as exc:
             arm.animation_data.action = previous_action
+            for bone_name, (rotation_mode, location, rotation_quaternion) in previous_pose_state.items():
+                pose_bone = arm.pose.bones.get(bone_name)
+                if pose_bone is not None:
+                    pose_bone.rotation_mode = rotation_mode
+                    pose_bone.location = location
+                    pose_bone.rotation_quaternion = rotation_quaternion
             scene.render.fps = previous_fps
             scene.frame_start, scene.frame_end = previous_range
             scene.frame_set(previous_frame)
