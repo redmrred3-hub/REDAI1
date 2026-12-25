@@ -920,3 +920,30 @@ def test_natural_language_material_presets_reach_blender_bridge(isolated_core):
         assert operation["params"]["preset"] == preset
     with pytest.raises(ValidationError):
         validate_blender_operation({"action": "create_pbr_material", "params": {"preset": "glass", "transmission": 1.5}})
+
+
+def test_texture_bake_validation_rejects_mixed_invalid_types(tmp_path: Path):
+    from blender.validation.schema import validate_blender_operation
+
+    valid = validate_blender_operation(
+        {"action": "bake_textures", "params": {
+            "output_dir": str(tmp_path / "maps"), "bake_types": ["ao", "normal", "AO"],
+        }},
+        allowed_roots=[tmp_path],
+    )
+    assert valid["params"]["bake_types"] == ["AO", "NORMAL"]
+
+    with pytest.raises(ValidationError):
+        validate_blender_operation(
+            {"action": "bake_textures", "params": {
+                "output_dir": str(tmp_path / "maps"), "bake_types": ["AO", "INVALID"],
+            }},
+            allowed_roots=[tmp_path],
+        )
+    with pytest.raises(ValidationError):
+        validate_blender_operation(
+            {"action": "bake_textures", "params": {
+                "output_dir": str(tmp_path / "maps"), "bake_types": [],
+            }},
+            allowed_roots=[tmp_path],
+        )
