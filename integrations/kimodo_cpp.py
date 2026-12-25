@@ -142,6 +142,8 @@ def _accessor(document: dict, binary: bytes, accessor_index: int) -> np.ndarray:
     if not isinstance(view_index, int) or not 0 <= view_index < len(views):
         raise ValueError("Animation accessor has no valid binary buffer view.")
     view = views[view_index]
+    if int(view.get("buffer", 0)) != 0:
+        raise ValueError("External or non-zero-index GLB buffers are not supported.")
     component = accessor.get("componentType")
     if component not in _COMPONENTS:
         raise ValueError("Unsupported glTF accessor component type.")
@@ -197,6 +199,14 @@ def _node_hierarchy(document: dict) -> Tuple[List[dict], Dict[int, Optional[int]
             name = f"{base}_{suffix}"
         used.add(name)
         names.append(name)
+    for start_index in range(len(nodes)):
+        seen = set()
+        current = start_index
+        while current is not None:
+            if current in seen:
+                raise ValueError("Skeleton node hierarchy contains a cycle.")
+            seen.add(current)
+            current = parents[current]
     normalized = []
     for i, node in enumerate(nodes):
         normalized.append({
@@ -210,13 +220,15 @@ def _node_hierarchy(document: dict) -> Tuple[List[dict], Dict[int, Optional[int]
 
 
 def _sample_channel(times: np.ndarray, values: np.ndarray, sample_times: np.ndarray,
-                    path: str) -> np.ndarray:
+                    path: str, interpolation: str) -> np.ndarray:
     if path == "rotation":
         out = np.empty((len(sample_times), 4), dtype=np.float32)
         values = values.astype(np.float32, copy=False)
         for j, t in enumerate(sample_times):
             right = int(np.searchsorted(times, t, side="right"))
-            if right <= 0:
+            if interpolation == "STEP":
+                q = values[max(0, min(right - 1, len(values) - 1))]
+            elif right <= 0:
                 q = values[0]
             elif right >= len(times):
                 q = values[-1]
@@ -234,8 +246,13 @@ def _sample_channel(times: np.ndarray, values: np.ndarray, sample_times: np.ndar
             out[j] = q / norm
         return out
     out = np.empty((len(sample_times), values.shape[1]), dtype=np.float32)
-    for axis in range(values.shape[1]):
-        out[:, axis] = np.interp(sample_times, times, values[:, axis])
+    if interpolation == "STEP":
+        for row, t in enumerate(sample_times):
+            index = max(0, min(int(np.searchsorted(times, t, side="right")) - 1, len(values) - 1))
+            out[row] = values[index]
+    else:
+        for axis in range(values.shape[1]):
+            out[:, axis] = np.interp(sample_times, times, values[:, axis])
     return out
 
 
@@ -279,8 +296,8 @@ def import_kimodo_glb(path: str | Path, fps: int = 30) -> Dict[str, Any]:
             expected_width = 4 if path_name == "rotation" else 3
             if values.shape != (len(times), expected_width) or not np.isfinite(times).all() or not np.isfinite(values).all():
                 raise ValueError("Animation channel input/output dimensions are invalid.")
-            if len(times) < 1 or np.any(np.diff(times) < 0):
-                raise ValueError("Animation keyframe times must be ordered and non-empty.")
+            if len(times) < 1 or np.any(np.diff(times) <= 0):
+                raise ValueError("Animation keyframe times must be strictly increasing and non-empty.")
             decoded.append((node_index, path_name, times.astype(np.float32), values))
             all_times.extend(times.tolist())
         if not decoded:
@@ -288,15 +305,17 @@ def import_kimodo_glb(path: str | Path, fps: int = 30) -> Dict[str, Any]:
         start, end = min(all_times), max(all_times)
         duration = max(float(end - start), 1.0 / int(fps))
         frame_count = max(2, int(np.ceil(duration * int(fps))) + 1)
-        sample_times = np.linspace(start, end if end > start else start + 1.0 / int(fps),
-                                    frame_count, dtype=np.float32)
+        sample_times = (start + np.arange(frame_count, dtype=np.float32) / int(fps))
+        if end > start:
+            sample_times = np.minimum(sample_times, end)
         tracks: Dict[str, np.ndarray] = {}
         for bone in bones:
             pos = np.tile(np.asarray(bone["bind_pos"], dtype=np.float32), (frame_count, 1))
             rot = np.tile(np.asarray(bone["bind_rot"], dtype=np.float32), (frame_count, 1))
             tracks[bone["name"]] = np.concatenate([pos, rot], axis=1)
         for node_index, path_name, times, values in decoded:
-            sampled = _sample_channel(times, values, sample_times, path_name)
+            sampled = _sample_channel(times, values, sample_times, path_name,
+                                      sampler.get("interpolation", "LINEAR"))
             track = tracks[bones[node_index]["name"]]
             if path_name == "translation":
                 track[:, :3] = sampled
