@@ -687,9 +687,9 @@ def test_rigged_wave_targets_named_biped_arm_bone(isolated_core):
         if op["action"] == "animate_object"
     )
     assert animation["params"]["target"].endswith("_Rig")
-    assert animation["params"]["bone_name"] == "upperarm_l"
+    assert animation["params"]["bone_name"] == "Arm.L"
     validated = validate_blender_operation(animation)
-    assert validated["params"]["bone_name"] == "upperarm_l"
+    assert validated["params"]["bone_name"] == "Arm.L"
 
 
 def test_apply_animation_clip_schema_validation():
@@ -1004,3 +1004,33 @@ def test_nlu_recognizes_rig_and_animation_requests_without_verb_form():
     assert parsed.animation_type == "wave"
     assert parsed.animation_frames == 96
     assert parsed.animation_fps == 30
+
+
+def test_animation_amplitude_must_be_finite_and_bounded():
+    for amplitude in (float("nan"), float("inf"), -float("inf"), 10.01, -10.01):
+        with pytest.raises(ValidationError):
+            validate_blender_operation({
+                "action": "animate_object",
+                "params": {"preset": "wave", "amplitude": amplitude},
+            })
+
+
+def test_animation_dependencies_precede_unreal_export():
+    from blender.operations.planner import DependencyResolver
+
+    steps = DependencyResolver.resolve([
+        {"action": "create_armature", "params": {"name": "Hero_Rig"}},
+        {"action": "animate_object", "params": {"target": "Hero_Rig", "preset": "wave"}},
+        {"action": "bake_animation", "params": {"target": "Hero_Rig"}},
+        {"action": "prepare_unreal_export", "params": {"target": "Hero"}},
+        {"action": "export_asset", "params": {"target": "Hero"}},
+    ], exclusions=set())
+    by_action = {step.action: step for step in steps}
+    ids = {step.action: step.step_id for step in steps}
+
+    assert ids["create_armature"] in by_action["animate_object"].depends_on
+    assert ids["animate_object"] in by_action["bake_animation"].depends_on
+    assert ids["create_armature"] in by_action["bake_animation"].depends_on
+    assert ids["bake_animation"] in by_action["prepare_unreal_export"].depends_on
+    assert ids["bake_animation"] in by_action["export_asset"].depends_on
+    assert ids["prepare_unreal_export"] in by_action["export_asset"].depends_on
