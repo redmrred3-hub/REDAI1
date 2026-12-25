@@ -516,6 +516,7 @@ def test_hunyuan_rejects_invalid_generation_parameters_before_model_load(isolate
     Image.new("RGB", (64, 64), (80, 90, 100)).save(image_path)
 
     invalid_cases = [
+        ({"steps": True}, "steps"),
         ({"steps": 0}, "steps"),
         ({"steps": 1.5}, "steps"),
         ({"guidance": float("nan")}, "guidance"),
