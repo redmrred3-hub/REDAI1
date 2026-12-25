@@ -18,7 +18,6 @@ from core import RedAIError, get_core
 from engines.texture.pbr_generator import MATERIAL_PRESETS
 from integrations.humanoit import configure_humanoit, inspect_glb2, inspect_humanoit, launch_humanoit
 from integrations.kimodo_cpp import inspect_kimodo_cpp, launch_kimodo_demo, retarget_kimodo_to_character
-from blender.communication.client import BlenderSocketClient
 
 RED_AI_LOGO = """
 <svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
