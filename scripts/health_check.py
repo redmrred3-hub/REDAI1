@@ -33,6 +33,7 @@ def evaluate_health() -> dict:
         and i23d["source_repo"]
         and diag["dependencies"]["torch"]["installed"]
         and diag["dependencies"]["pymeshlab"]["installed"]
+        and diag["dependencies"]["xatlas"]["installed"]
         and diag["dependencies"]["cv2"]["installed"]
         and diag["dependencies"]["skimage"]["installed"]
     )

@@ -62,7 +62,7 @@ def build_report() -> dict[str, Any]:
 
     modules = {
         name: _module_available(name)
-        for name in ("torch", "trimesh", "PIL", "diffusers", "transformers", "gradio")
+        for name in ("torch", "trimesh", "PIL", "diffusers", "transformers", "gradio", "pymeshlab", "xatlas", "pygltflib", "cv2", "skimage")
     }
 
     cuda = False

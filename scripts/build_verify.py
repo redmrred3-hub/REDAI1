@@ -64,8 +64,9 @@ def verify_sources() -> list[str]:
             line.strip().lower() for line in req_path.read_text(encoding="utf-8").splitlines()
             if line.strip() and not line.lstrip().startswith("#")
         ]
-        if not any(line.startswith("pymeshlab") for line in lines):
-            errors.append(f"{req_name} does not declare PyMeshLab.")
+        for dependency in ("pymeshlab", "xatlas"):
+            if not any(line.startswith(dependency) for line in lines):
+                errors.append(f"{req_name} does not declare {dependency}.")
     return errors
 
 
