@@ -92,51 +92,52 @@ class MaterialTextureEngine:
         }
 
     def _run_hunyuan_paint(self, mesh_path: Path, image_path: Path, output_glb: Path) -> Dict[str, Any]:
-        # Unload all previously loaded GPU models (e.g. shape DiT) before loading Paint on limited VRAM
-        self.core.models.unload_all()
-        ds = self.core.config.dataset_paths()
-        repo = ds["hunyuan_repo"]
-        paint_root = repo / "hy3dpaint"
-        for p in (repo, paint_root):
-            if str(p) not in sys.path:
-                sys.path.insert(0, str(p))
+        with self.core.models.exclusive():
+            # Unload all previously loaded GPU models (e.g. shape DiT) before loading Paint on limited VRAM
+            self.core.models.unload_all()
+            ds = self.core.config.dataset_paths()
+            repo = ds["hunyuan_repo"]
+            paint_root = repo / "hy3dpaint"
+            for p in (repo, paint_root):
+                if str(p) not in sys.path:
+                    sys.path.insert(0, str(p))
 
-        pipeline = None
-        try:
-            # Keep imports, configuration and construction inside the cleanup
-            # scope: extension imports and constructors may allocate CUDA state.
+            pipeline = None
             try:
-                from torchvision_fix import apply_fix
+                # Keep imports, configuration and construction inside the cleanup
+                # scope: extension imports and constructors may allocate CUDA state.
+                try:
+                    from torchvision_fix import apply_fix
 
-                apply_fix()
-            except Exception:
-                pass
+                    apply_fix()
+                except Exception:
+                    pass
 
-            from hy3dpaint.textureGenPipeline import Hunyuan3DPaintConfig, Hunyuan3DPaintPipeline
+                from hy3dpaint.textureGenPipeline import Hunyuan3DPaintConfig, Hunyuan3DPaintPipeline
 
-            conf = Hunyuan3DPaintConfig(max_num_view=6, resolution=512)
-            conf.multiview_pretrained_path = str(ds["dataset_root"])
-            conf.multiview_cfg_path = str(paint_root / "cfgs" / "hunyuan-paint-pbr.yaml")
-            conf.custom_pipeline = str(paint_root / "hunyuanpaintpbr")
+                conf = Hunyuan3DPaintConfig(max_num_view=6, resolution=512)
+                conf.multiview_pretrained_path = str(ds["dataset_root"])
+                conf.multiview_cfg_path = str(paint_root / "cfgs" / "hunyuan-paint-pbr.yaml")
+                conf.custom_pipeline = str(paint_root / "hunyuanpaintpbr")
 
-            pipeline = Hunyuan3DPaintPipeline(conf)
-            out_obj = output_glb.with_suffix(".obj")
-            pipeline(mesh_path=str(mesh_path), image_path=str(image_path), output_mesh_path=str(out_obj), save_glb=True)
-            final_glb = out_obj.with_suffix(".glb")
-            if final_glb != output_glb and final_glb.is_file():
-                final_glb.replace(output_glb)
-            if not output_glb.is_file() or output_glb.stat().st_size <= 0:
-                raise RuntimeError("Hunyuan3D-Paint completed without producing a non-empty GLB output.")
-        finally:
-            if pipeline is not None:
-                del pipeline
-            self.core.models.clear_cuda_cache()
+                pipeline = Hunyuan3DPaintPipeline(conf)
+                out_obj = output_glb.with_suffix(".obj")
+                pipeline(mesh_path=str(mesh_path), image_path=str(image_path), output_mesh_path=str(out_obj), save_glb=True)
+                final_glb = out_obj.with_suffix(".glb")
+                if final_glb != output_glb and final_glb.is_file():
+                    final_glb.replace(output_glb)
+                if not output_glb.is_file() or output_glb.stat().st_size <= 0:
+                    raise RuntimeError("Hunyuan3D-Paint completed without producing a non-empty GLB output.")
+            finally:
+                if pipeline is not None:
+                    del pipeline
+                self.core.models.clear_cuda_cache()
 
-        return {
-            "engine": "Hunyuan3D-Paint",
-            "mesh_path": str(output_glb),
-            "paint_used": True,
-        }
+            return {
+                "engine": "Hunyuan3D-Paint",
+                "mesh_path": str(output_glb),
+                "paint_used": True,
+            }
 
     def list_presets(self) -> Dict[str, Dict[str, Any]]:
         return {
