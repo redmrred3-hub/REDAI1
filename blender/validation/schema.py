@@ -329,6 +329,13 @@ def validate_blender_operation(
             params["bind_weights"] = "NONE"
 
     elif action == "apply_animation_clip":
+        target = str(params.get("target", params.get("object_name", ""))).strip()
+        if not target or len(target) > 128:
+            raise ValidationError(
+                "Animation clips require an explicit armature target name.",
+                code="ANIMATION_TARGET_REQUIRED",
+            )
+        params["target"] = target
         raw_tracks = params.get("tracks")
         if not isinstance(raw_tracks, dict) or not (1 <= len(raw_tracks) <= 128):
             raise ValidationError("Animation clips require 1..128 named bone tracks.", code="INVALID_ANIMATION_TRACKS")
