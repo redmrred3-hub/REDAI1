@@ -27,25 +27,25 @@ The selected development repository is `redmrred3-hub/REDAI1` on `main`. Keep th
 
 ## CPU regression verification
 
-**PASS** GitHub Actions run **51714127781** completed successfully on Python 3.11.
+**PASS** GitHub Actions run **51719694060** completed successfully on Python 3.11.
 
-**63 tests passed across all 10 test files:**
+**73 tests passed across all 10 test files:**
 
 | Test suite | Passed |
 |---|---:|
 | Core and configuration | 9 |
-| 3D engines, Hunyuan adapter mocks, geometry and PBR | 10 |
+| 3D engines, Hunyuan adapter mocks, geometry and PBR | 15 |
 | AI understanding and assistant routing | 3 |
 | Terrain generation and exports | 7 |
 | Rigging and animation | 11 |
-| Blender validation/bridge mocks and Unreal export | 15 |
+| Blender validation/bridge mocks and Unreal export | 20 |
 | Browser API and Gradio interface | 2 |
 | Runtime launcher static checks | 3 |
 | Full CPU asset pipeline integration | 1 |
 | Model library and recovery | 2 |
-| **Total** | **63** |
+| **Total** | **73** |
 
-The suite covers custom skeleton validation, skinning-weight bundle path validation, animation clip serialization, animated/skinned GLB preservation, Kaggle shape-subfolder configuration, Blender bridge validation with mocks, and offline Unreal bundle creation. This remains CPU/mock verification, not live application testing.
+The latest run includes the texture-bake fallback validation and fail-closed Unreal glTF metadata inspection regressions. All 10 jobs passed. This is CPU/mock verification, not live GPU or application testing.
 
 ## Remaining runtime verification gates
 
