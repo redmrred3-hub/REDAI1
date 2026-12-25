@@ -315,8 +315,7 @@ def import_kimodo_glb(path: str | Path, fps: int = 30) -> Dict[str, Any]:
             rot = np.tile(np.asarray(bone["bind_rot"], dtype=np.float32), (frame_count, 1))
             tracks[bone["name"]] = np.concatenate([pos, rot], axis=1)
         for node_index, path_name, times, values, interpolation in decoded:
-            sampled = _sample_channel(times, values, sample_times, path_name,
-                                      sampler.get("interpolation", "LINEAR"))
+            sampled = _sample_channel(times, values, sample_times, path_name, interpolation)
             track = tracks[bones[node_index]["name"]]
             if path_name == "translation":
                 track[:, :3] = sampled
