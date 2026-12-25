@@ -376,8 +376,10 @@ def build_gradio_interface():
                 note=res.get("enhanced_prompt") or res.get("message", ""),
             )
             return res["glb_path"], ref_img, res["glb_path"], card, json.dumps(res, indent=2), _render_topbar_html(core)
-        except RedAIError as exc:
-            raise gr.Error(str(exc))
+        except Exception as exc:
+            # Normalize both domain errors and unexpected runtime/dependency failures
+            # into a useful Studio message instead of leaking an unformatted traceback.
+            raise gr.Error(f"{type(exc).__name__}: {exc}")
 
     def _run_image3d(image, steps: int, guidance: float, octree: int, seed: int, rembg: bool, project_colors: bool):
         if image is None:
@@ -405,8 +407,8 @@ def build_gradio_interface():
                 note=res.get("message", ""),
             )
             return res["glb_path"], res["glb_path"], card, json.dumps(res, indent=2), _render_topbar_html(core)
-        except RedAIError as exc:
-            raise gr.Error(str(exc))
+        except Exception as exc:
+            raise gr.Error(f"{type(exc).__name__}: {exc}")
 
     def _process_mesh(mesh_file, optimize: bool, target_faces: int):
         target = _resolve_file(mesh_file) or core.understanding.context.active_mesh_path
