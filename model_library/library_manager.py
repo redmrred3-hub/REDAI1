@@ -246,12 +246,25 @@ class ModelLibraryManager:
         mesh_path = Path(item["mesh_path"])
         if not mesh_path.is_file():
             return {"asset_id": asset_id, "exists": False, "valid": False, "mesh_path": str(mesh_path), "reason": "Mesh file is missing."}
-        actual_hash = self.core.files.sha256(mesh_path)
-        expected_hash = str((item.get("metadata") or {}).get("sha256") or "")
-        actual_size = mesh_path.stat().st_size
-        expected_size = int((item.get("metadata") or {}).get("size_bytes") or 0)
+        try:
+            actual_hash = self.core.files.sha256(mesh_path)
+            actual_size = mesh_path.stat().st_size
+        except OSError as exc:
+            return {
+                "asset_id": asset_id,
+                "exists": True,
+                "valid": False,
+                "mesh_path": str(mesh_path),
+                "reason": f"Mesh file could not be read for integrity verification: {type(exc).__name__}: {exc}",
+            }
+        metadata = item.get("metadata") or {}
+        expected_hash = str(metadata.get("sha256") or "")
+        try:
+            expected_size = int(metadata.get("size_bytes") or 0)
+        except (TypeError, ValueError, OverflowError):
+            expected_size = -1
         hash_matches = bool(expected_hash) and actual_hash == expected_hash
-        size_matches = expected_size == actual_size
+        size_matches = expected_size >= 0 and expected_size == actual_size
         return {
             "asset_id": asset_id,
             "exists": True,
