@@ -336,6 +336,46 @@ class TextTo3DEngine:
         material_preset: Optional[str] = None,
         enhance_prompt: bool = True,
     ) -> tuple[Path, str]:
+        # Validate T2I settings before acquiring the diffusion model (which may
+        # consume several gigabytes of VRAM on the Kaggle T4).
+        def _config_int(name: str, default: int, minimum: int, maximum: int) -> int:
+            value = self.core.config.get(name, default)
+            if isinstance(value, bool):
+                raise GenerationError(f"{name} must be an integer from {minimum} to {maximum}.", code="INVALID_T2I_CONFIGURATION")
+            try:
+                parsed_value = int(value)
+                if isinstance(value, float) and not value.is_integer():
+                    raise ValueError("fractional value")
+                if isinstance(value, str) and str(parsed_value) != value.strip():
+                    raise ValueError("non-integer string")
+            except (TypeError, ValueError, OverflowError) as exc:
+                raise GenerationError(f"{name} must be an integer from {minimum} to {maximum}.", code="INVALID_T2I_CONFIGURATION") from exc
+            if not minimum <= parsed_value <= maximum:
+                raise GenerationError(f"{name} must be from {minimum} to {maximum}.", code="INVALID_T2I_CONFIGURATION")
+            return parsed_value
+
+        width = _config_int("generation.text_to_image.width", 512, 256, 1024)
+        height = _config_int("generation.text_to_image.height", 512, 256, 1024)
+        if width % 8 or height % 8:
+            raise GenerationError("Text-to-image width and height must be multiples of 8.", code="INVALID_T2I_CONFIGURATION")
+        turbo = self._t2i_is_turbo
+        steps = _config_int(
+            "generation.text_to_image.steps",
+            int(self.core.config.get("text_to_3d.default_steps", 4)) if turbo else 22,
+            1,
+            12 if turbo else 50,
+        )
+        guidance_value = self.core.config.get(
+            "generation.text_to_image.guidance_scale",
+            self.core.config.get("text_to_3d.default_guidance_scale", 0.0) if turbo else 7.0,
+        )
+        try:
+            guidance = float(guidance_value)
+        except (TypeError, ValueError, OverflowError) as exc:
+            raise GenerationError("Text-to-image guidance must be between 0 and 20.", code="INVALID_T2I_CONFIGURATION") from exc
+        if not np.isfinite(guidance) or not 0.0 <= guidance <= 20.0:
+            raise GenerationError("Text-to-image guidance must be between 0 and 20.", code="INVALID_T2I_CONFIGURATION")
+
         import torch
 
         pipe = self.core.models.acquire(self.T2I_MODEL_NAME, require_cuda=True)
@@ -350,17 +390,11 @@ class TextTo3DEngine:
             else:
                 styled_prompt = prompt
 
-            if self._t2i_is_turbo:
-                steps = int(self.core.config.get("generation.text_to_image.steps", self.core.config.get("text_to_3d.default_steps", 4)))
-                guidance = float(self.core.config.get("generation.text_to_image.guidance_scale", self.core.config.get("text_to_3d.default_guidance_scale", 0.0)))
+            if turbo:
                 neg_prompt = None
             else:
-                steps = 22
-                guidance = 7.0
                 neg_prompt = "cropped, cut off, multiple objects, cluttered background, ground shadow, text, blurry, low quality"
 
-            width = int(self.core.config.get("generation.text_to_image.width", 512))
-            height = int(self.core.config.get("generation.text_to_image.height", 512))
             gen = torch.Generator(device="cuda").manual_seed(seed)
 
             inf_ctx = torch.inference_mode() if hasattr(torch, "inference_mode") else contextlib.nullcontext()
@@ -375,7 +409,11 @@ class TextTo3DEngine:
             if neg_prompt is not None:
                 call_kw["negative_prompt"] = neg_prompt
             with inf_ctx:
-                image = pipe(**call_kw).images[0]
+                generated = pipe(**call_kw)
+            images = getattr(generated, "images", None)
+            if not images or not isinstance(images[0], Image.Image):
+                raise GenerationError("Text-to-image model returned no valid PIL image.", code="INVALID_T2I_OUTPUT")
+            image = images[0].convert("RGB")
         finally:
             # Release the large T2I model before Hunyuan shape inference, even
             # when prompt enhancement, generator setup, or inference fails.
@@ -387,7 +425,12 @@ class TextTo3DEngine:
         safe = self.core.files.sanitize_filename(prompt[:40], fallback="t2i")
         reference_stem = _unique_output_stem(assets_dir, f"t2i_{safe}_{seed}")
         img_path = assets_dir / f"{reference_stem}.png"
-        image.save(str(img_path))
+        pending_path = assets_dir / f".{reference_stem}.pending.png"
+        try:
+            image.save(str(pending_path), format="PNG")
+            pending_path.replace(img_path)
+        finally:
+            pending_path.unlink(missing_ok=True)
         return img_path, styled_prompt
 
     def generate(
