@@ -689,14 +689,20 @@ def build_gradio_interface():
         if not tracks:
             raise gr.Error("The selected animation clip contains no bone tracks.")
         try:
+            selected_format = str(export_format).lower()
+            if selected_format not in {"glb", "fbx"}:
+                raise ValueError("Export format must be GLB or FBX.")
+            output_path = Path(destination).expanduser()
+            if output_path.suffix.lower() != f".{selected_format}":
+                output_path = output_path.with_suffix(f".{selected_format}")
             controller = core.blender_controller
             response = controller.client.bake_export_character_animation(
                 target=target,
                 tracks=tracks,
-                filepath=destination,
+                filepath=str(output_path),
                 fps=int(export_fps),
                 frame_start=int(frame_start),
-                format=str(export_format).lower(),
+                format=selected_format,
                 action_name=str(clip.name or "RED_AI_Retargeted"),
                 connect_timeout=controller.connect_timeout,
             )
