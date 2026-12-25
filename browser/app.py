@@ -238,8 +238,8 @@ def _render_logs_html(core, level: str = "ALL") -> str:
     return f"<div class='m-logs'>{''.join(rows)}</div>"
 
 
-def _library_table_and_choices(core, query: str = ""):
-    assets = core.library.list_assets(query=query, limit=100)
+def _library_table_and_choices(core, query: str = "", project: Optional[str] = None):
+    assets = core.library.list_assets(query=query, project=project or None, limit=100)
     rows = []
     choices = []
     for a in assets:
@@ -608,9 +608,18 @@ def build_gradio_interface():
         except Exception as exc:
             raise gr.Error(f"{type(exc).__name__}: {exc}")
 
-    def _refresh_library(query: str = ""):
-        rows, choices = _library_table_and_choices(core, query)
+    def _refresh_library(query: str = "", project: Optional[str] = None):
+        rows, choices = _library_table_and_choices(core, query, project)
         return rows, gr.update(choices=choices, value=choices[0][1] if choices else None)
+
+    def _create_library_project(project_name: str):
+        name = (project_name or "").strip()
+        if not name:
+            raise gr.Error("Enter a project name.")
+        project_path = core.library.create_project(name)
+        projects = core.library.list_projects()
+        choices = [("All projects", "")] + [(item["name"], item["name"]) for item in projects]
+        return gr.update(choices=choices, value=project_path.name), ""
 
     def _preview_library_asset(asset_id: Optional[str]):
         if not asset_id:
@@ -631,10 +640,10 @@ def build_gradio_interface():
         )
         return mesh, mesh, card
 
-    def _delete_library_asset(asset_id: Optional[str], query: str = ""):
+    def _delete_library_asset(asset_id: Optional[str], query: str = "", project: Optional[str] = None):
         if asset_id:
             core.library.delete_asset(asset_id)
-        return _refresh_library(query)
+        return _refresh_library(query, project)
 
     def _blender_run(prompt: str, live_exec: bool, confirm_dest: bool):
         try:
@@ -716,6 +725,9 @@ def build_gradio_interface():
         blocks_kwargs["css"] = RED_AI_CSS
 
     init_rows, init_choices = _library_table_and_choices(core)
+    init_project_choices = [("All projects", "")] + [
+        (item["name"], item["name"]) for item in core.library.list_projects()
+    ]
 
     with gr.Blocks(**blocks_kwargs) as demo:
         hero_banner = gr.HTML(_render_topbar_html(core))
@@ -882,8 +894,12 @@ def build_gradio_interface():
 
             with gr.Tab("Model Library"):
                 with gr.Row():
-                    lib_q = gr.Textbox(label="Search", placeholder="Search assets...", scale=4)
+                    lib_q = gr.Textbox(label="Search", placeholder="Search assets...", scale=3)
+                    lib_project = gr.Dropdown(choices=init_project_choices, value="", label="Project filter", scale=2)
                     lib_btn = gr.Button("Refresh", variant="primary", scale=1)
+                with gr.Row():
+                    lib_new_project = gr.Textbox(label="New project", placeholder="e.g. Deep Reckment Assets", scale=3)
+                    lib_create_project_btn = gr.Button("Create Project", scale=1)
                 lib_table = gr.Dataframe(
                     headers=["Asset ID", "Name", "Type", "Prompt", "Faces", "Size", "Created"],
                     value=init_rows,
@@ -899,9 +915,11 @@ def build_gradio_interface():
                     with gr.Column():
                         lib_card = gr.HTML()
                         lib_dl = _file_box("Download", height=90, interactive=False)
-                lib_btn.click(_refresh_library, [lib_q], [lib_table, lib_pick])
+                lib_btn.click(_refresh_library, [lib_q, lib_project], [lib_table, lib_pick])
+                lib_project.change(_refresh_library, [lib_q, lib_project], [lib_table, lib_pick])
+                lib_create_project_btn.click(_create_library_project, [lib_new_project], [lib_project, lib_new_project])
                 lib_load_btn.click(_preview_library_asset, [lib_pick], [lib_3d, lib_dl, lib_card])
-                lib_del_btn.click(_delete_library_asset, [lib_pick, lib_q], [lib_table, lib_pick])
+                lib_del_btn.click(_delete_library_asset, [lib_pick, lib_q, lib_project], [lib_table, lib_pick])
 
             with gr.Tab("Blender Control", id="blender"):
                 with gr.Row():
