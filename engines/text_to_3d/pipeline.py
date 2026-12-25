@@ -647,6 +647,7 @@ class TextTo3DEngine:
                 i23d_res["pipeline"] = "text_to_image_to_3d"
                 i23d_res["reference_image"] = str(ref_img)
                 i23d_res["enhanced_prompt"] = final_t2i_prompt
+                i23d_res["text_to_image_model"] = self._t2i_loaded_model_id
                 i23d_res["neural_generation"] = True
                 i23d_res["prompt"] = prompt
                 i23d_res["duration_sec"] = round(time.perf_counter() - t0, 2)
