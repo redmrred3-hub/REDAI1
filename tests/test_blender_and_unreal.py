@@ -720,6 +720,27 @@ def test_apply_animation_clip_schema_validation():
     assert exc_info.value.code == "DUPLICATE_ANIMATION_TRACK"
 
 
+def test_animation_clip_dependencies_precede_bake_and_unreal_export(isolated_core):
+    from blender.operations.planner import DependencyResolver
+
+    steps = [
+        {"action": "apply_animation_clip", "params": {"target": "Hero_Rig"}},
+        {"action": "bake_animation", "params": {"target": "Hero_Rig"}},
+        {"action": "prepare_unreal_export", "params": {"target": "Hero"}},
+        {"action": "export_asset", "params": {"target": "Hero"}},
+        {"action": "create_armature", "params": {"target": "Hero", "preset": "biped_simple"}},
+    ]
+    planned = DependencyResolver.resolve(steps, exclusions=set())
+    by_action = {step.action: step for step in planned}
+    ids = {action: step.step_id for action, step in by_action.items()}
+    assert ids["create_armature"] in by_action["apply_animation_clip"].depends_on
+    assert ids["apply_animation_clip"] in by_action["bake_animation"].depends_on
+    assert ids["apply_animation_clip"] in by_action["prepare_unreal_export"].depends_on
+    assert ids["bake_animation"] in by_action["prepare_unreal_export"].depends_on
+    assert ids["apply_animation_clip"] in by_action["export_asset"].depends_on
+    assert ids["bake_animation"] in by_action["export_asset"].depends_on
+
+
 def test_unreal_export_preserves_animated_skinned_glb(isolated_core, tmp_path, monkeypatch):
     import sys
     from types import SimpleNamespace
