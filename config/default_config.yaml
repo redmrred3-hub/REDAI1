@@ -92,6 +92,8 @@ generation:
     height: 512
     steps: 4
     guidance_scale: 0.0
+    fallback_steps: 22
+    fallback_guidance_scale: 7.0
     allow_procedural_fallback: true
 
 # ─── Stage 4: Image-to-3D Engine ─────────────────────────────────────
