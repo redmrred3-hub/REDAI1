@@ -799,3 +799,19 @@ def test_unreal_fbx_export_does_not_report_offline_batch_as_success(isolated_cor
     assert report["exports"]["fbx"]["path"] is None
     assert not (Path(report["export_root"]) / "Meshes" / ".SM_OfflineExport.pending.fbx").exists()
 
+
+
+def test_unreal_export_fails_closed_when_gltf_metadata_cannot_be_read(isolated_core, tmp_path, monkeypatch):
+    import sys
+
+    source = tmp_path / "uninspectable_scene.glb"
+    trimesh.creation.box().export(str(source))
+    monkeypatch.setitem(sys.modules, "pygltflib", None)
+
+    with pytest.raises(ValidationError) as exc_info:
+        isolated_core.unreal_exporter.prepare_asset(
+            mesh_path=source,
+            asset_name="UninspectableScene",
+            apply_pbr_if_untextured=False,
+        )
+    assert exc_info.value.code == "UE_GLTF_INSPECTION_FAILED"

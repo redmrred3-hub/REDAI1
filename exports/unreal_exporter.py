@@ -95,11 +95,18 @@ class UnrealExporter:
             try:
                 import pygltflib
                 g_probe = pygltflib.GLTF2().load(str(src))
+                if g_probe is None:
+                    raise ValueError("glTF parser returned no document")
                 anim_count = len(g_probe.animations or [])
                 has_animation = anim_count > 0
                 has_skin = len(g_probe.skins or []) > 0
-            except Exception:
-                pass
+            except Exception as exc:
+                # Fail closed: if scene metadata cannot be inspected, a mesh-only
+                # re-export could silently discard animation or skin information.
+                raise ValidationError(
+                    f"Could not inspect glTF animation/skin metadata; refusing a potentially destructive Unreal export: {type(exc).__name__}: {exc}",
+                    code="UE_GLTF_INSPECTION_FAILED",
+                ) from exc
 
         # Preserve source glTF scene data whenever it contains a skeleton or animation.
         # Trimesh mesh re-export is intentionally bypassed because it would flatten these tracks.
