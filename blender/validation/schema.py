@@ -167,6 +167,11 @@ def validate_blender_operation(
             if len(color) != 4 or any(not math.isfinite(v) or not (0.0 <= v <= 1.0) for v in color):
                 raise ValidationError("Material base_color must contain four RGBA values in [0, 1].", code="INVALID_PARAM")
             params["base_color"] = color
+        if "emission_color" in params:
+            color = [float(v) for v in params["emission_color"]]
+            if len(color) != 4 or any(not math.isfinite(v) or not (0.0 <= v <= 1.0) for v in color):
+                raise ValidationError("Material emission_color must contain four RGBA values in [0, 1].", code="INVALID_PARAM")
+            params["emission_color"] = color
         for key in ("roughness", "metallic", "specular"):
             if key in params:
                 value = float(params[key])
