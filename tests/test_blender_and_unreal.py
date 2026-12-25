@@ -599,3 +599,34 @@ def test_bridge_server_execute_bpy_action_with_mock_bpy(monkeypatch):
     assert "confirmation" in del_blocked["error"].lower()
 
 
+
+
+def test_custom_rig_definition_validation():
+    """Custom CPU skeletons are accepted only with a valid bounded hierarchy."""
+    valid = validate_blender_operation({
+        "action": "create_armature",
+        "params": {
+            "preset": "custom",
+            "bone_definitions": [
+                {"name": "root", "parent": None, "head": [0, 0, 0], "tail": [0, 0, 1]},
+                {"name": "child", "parent": "root", "head": [0, 0, 1], "tail": [0, 0, 2]},
+            ],
+            "bind_weights": "AUTOMATIC",
+        },
+    })
+    assert valid["params"]["preset"] == "custom"
+    assert len(valid["params"]["bone_definitions"]) == 2
+
+    invalid_cases = [
+        [{"name": "root", "head": [0, 0, 0], "tail": [0, 0, 0]}],
+        [{"name": "root", "head": [0, 0, 0], "tail": [0, 0, 1]},
+         {"name": "child", "parent": "missing", "head": [0, 0, 1], "tail": [0, 0, 2]}],
+        [{"name": "root", "head": [0, 0, 0], "tail": [0, 0, 1]},
+         {"name": "root", "head": [0, 0, 1], "tail": [0, 0, 2]}],
+    ]
+    for definitions in invalid_cases:
+        with pytest.raises(ValidationError):
+            validate_blender_operation({
+                "action": "create_armature",
+                "params": {"bone_definitions": definitions},
+            })
