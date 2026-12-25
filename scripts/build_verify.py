@@ -13,8 +13,8 @@ EXCLUDED_DIRS = {
 }
 REQUIRED_FILES = (
     "browser/app.py", "browser/server.py", "core/core.py", "config/__init__.py",
-    "engines/image_to_3d/engine.py", "engines/text_to_3d/pipeline.py",
-    "engines/geometry/engine.py", "engines/texture/engine.py",
+    "engines/image_to_3d/hunyuan_adapter.py", "engines/text_to_3d/pipeline.py",
+    "engines/geometry/processor.py", "engines/texture/engine.py",
     "blender/communication/bridge_server.py", "exports/unreal_exporter.py",
     "scripts/kaggle_setup.py", "scripts/runtime_readiness.py",
 )
