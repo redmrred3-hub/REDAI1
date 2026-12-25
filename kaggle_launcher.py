@@ -7,8 +7,8 @@ Attach dataset: volo000/red-ai-hunyuan3d-2-1-models
 # ─── 1. Clone Repo & Install Dependencies ───
 import subprocess, sys, os
 
-REPO_URL = "https://github.com/redmrred3-hub/REDAI.git"
-REPO_DIR = "/kaggle/working/REDAI"
+REPO_URL = "https://github.com/redmrred3-hub/REDAI1.git"
+REPO_DIR = "/kaggle/working/REDAI1"
 
 # Clone or pull latest
 if not os.path.isdir(REPO_DIR):
@@ -47,7 +47,7 @@ print(f"GPU: {diag['gpu'].get('primary_gpu')} (CUDA: {diag['gpu'].get('cuda_avai
 print(f"VRAM Free: {diag['gpu'].get('free_vram_gb', 0):.2f} GB")
 
 i23d = core.image_to_3d.availability()
-print(f"\nHunyuan3D-2.1 Ready: {all([i23d['cuda_available'], i23d['dataset'], i23d['shape_checkpoint'], i23d['shape_config'], i23d['source_repo'])}")
+print(f"\nHunyuan3D-2.1 Ready: {all([i23d['cuda_available'], i23d['dataset'], i23d['shape_checkpoint'], i23d['shape_config'], i23d['source_repo']])}")
 for k, v in i23d.items():
     print(f"  {k}: {v}")
 
