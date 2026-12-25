@@ -119,3 +119,13 @@ python scripts/kaggle_shape_smoke_test.py --image /kaggle/working/input.png
 ```
 
 The smoke test loads the mounted local shape checkpoint through Hunyuan's supported `from_pretrained` API, performs image-to-shape inference, exports a GLB, then reloads the GLB to verify its mesh. It does not download model weights. The default run uses 25 inference steps; lower this to 8–12 for a quick runtime check.
+
+## Final runtime smoke-test launchers
+
+The build includes separate launchers for the final runtime verification phase:
+
+- [Kaggle Hunyuan3D-2.1 GPU smoke-test notebook](notebooks/RED_AI_Hunyuan3D21_Kaggle_GPU_Smoke_Test.ipynb)
+- [Live Blender 5.1+ GLB round-trip test](scripts/blender_live_smoke_test.py)
+- [Live Unreal Engine Editor GLB import test](scripts/unreal_live_import_smoke.py)
+
+These are prepared for the final testing phase and are not reported as passed until executed in their real environments.
