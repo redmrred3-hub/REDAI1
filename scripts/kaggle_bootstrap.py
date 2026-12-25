@@ -20,6 +20,24 @@ def run(args: list[str], cwd: Path | None = None) -> None:
     subprocess.run(args, cwd=str(cwd) if cwd else None, check=True)
 
 
+def _assert_kaggle_requirements_preserve_torch(requirements_file: Path) -> None:
+    """Fail before pip if the Kaggle requirements ever add a torch package."""
+    forbidden = {"torch", "torchvision", "torchaudio"}
+    for raw_line in requirements_file.read_text(encoding="utf-8").splitlines():
+        line = raw_line.split("#", 1)[0].strip()
+        if not line or line.startswith(("-", "git+", "http:", "https:")):
+            continue
+        package = line.split(";", 1)[0].strip()
+        for separator in ("==", ">=", "<=", "~=", "!=", ">", "<", "["):
+            package = package.split(separator, 1)[0]
+        normalized = package.strip().lower().replace("_", "-")
+        if normalized in forbidden:
+            raise RuntimeError(
+                f"{requirements_file.name} must not install {normalized}; "
+                "Kaggle's CUDA-enabled PyTorch runtime must be preserved."
+            )
+
+
 def checkout(repo_dir: Path) -> Path:
     if not (repo_dir / ".git").exists():
         if repo_dir.exists() and any(repo_dir.iterdir()):
@@ -56,7 +74,8 @@ def main() -> int:
         req = root / "requirements-kaggle.txt"
         if not req.is_file():
             raise FileNotFoundError(req)
-        # This requirements file deliberately omits torch/torchvision.
+        # Enforce the CUDA runtime contract before pip can alter the Kaggle image.
+        _assert_kaggle_requirements_preserve_torch(req)
         run([sys.executable, "-m", "pip", "install", "-r", str(req)])
 
     # Fetch the pinned Hunyuan source code only; model weights stay in /kaggle/input.
