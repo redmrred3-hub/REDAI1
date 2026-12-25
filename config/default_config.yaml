@@ -226,6 +226,19 @@ storage:
   recovery_enabled: true
 
 # ─── External Libraries ──────────────────────────────────────────────
+humanoit:
+  enabled: true
+  repository_path: ""
+  editor_url: http://127.0.0.1:5848/editor
+  port: 5848
+
+integrations:
+  kimodo_cpp:
+    enabled: true
+    repository_path: ""
+    models_path: ""
+    port: 8094
+
 external:
   # ozz-animation integration
   ozz_animation:
