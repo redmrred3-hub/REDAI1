@@ -67,3 +67,11 @@ python scripts/kaggle_shape_smoke_test.py --image /kaggle/working/input.png
 - **Live Unreal Engine 5.8 import:** pending Unreal Editor runtime.
 
 Do not treat the project as fully runtime-verified until the real Kaggle generation smoke test completes successfully.
+
+## Runtime test launchers prepared (not yet executed)
+
+- `notebooks/RED_AI_Hunyuan3D21_Kaggle_GPU_Smoke_Test.ipynb`: checks the attached model dataset and CUDA, prepares the pinned Hunyuan source, creates a smoke input, and runs the actual Hunyuan3D-2.1 shape inference script. It does not replace the preinstalled PyTorch/CUDA stack.
+- `scripts/blender_live_smoke_test.py`: runs an isolated live Blender GLB export/import round trip without opening or overwriting a user's project file.
+- `scripts/unreal_live_import_smoke.py`: imports a supplied GLB from inside Unreal Editor and verifies that imported assets exist. It requires the Editor Python support and GLTF/Interchange importer.
+
+**Important:** preparing these launchers is build work, not runtime testing. None has been executed in Kaggle, Blender, or Unreal Editor yet.
