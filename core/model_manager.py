@@ -1,6 +1,7 @@
 """Lazy, memory-aware, staged GPU model lifecycle manager."""
 from __future__ import annotations
 
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 import gc
@@ -112,6 +113,17 @@ class ModelManager:
             entry.instance = instance
             entry.loaded_at = datetime.now(timezone.utc).isoformat()
             return instance
+
+    @contextmanager
+    def lease(self, name: str, require_cuda: bool = True):
+        """Hold the lifecycle lock while a caller actively uses a shared model.
+
+        This prevents another stage from unloading or replacing the model while
+        an inference request is still using it.
+        """
+        with self._lock:
+            instance = self.acquire(name, require_cuda=require_cuda)
+            yield instance
 
     def unload(self, name: str) -> bool:
         with self._lock:
