@@ -11,8 +11,8 @@ The selected development repository is `redmrred3-hub/REDAI1` on `main`. Keep th
 - **3D generation:** Hunyuan3D-2.1 image-to-shape adapter; staged Text-to-Image → Image-to-3D path when the required GPU models are available; clearly labeled CPU procedural fallback.
 - **Geometry and materials:** mesh validation/repair, UV generation, decimation, PBR map generation, image-color projection, AO/curvature guide baking, GLB export.
 - **Studio/API:** classic light Gradio Studio, FastAPI endpoints, asynchronous task polling, GLB asset preview.
-- **Terrain, rigging, animation:** CPU terrain generation with LODs, biome textures, collision and instance manifests; CPU skeleton/weight bundles; animation clips and preview manifests.
-- **Blender and Unreal preparation:** validated Blender operation plans/bridge, Unreal Engine 5.8 asset bundles and import reports. These are not claims of a live Blender or Unreal Editor session.
+- **Terrain, rigging, animation:** CPU terrain generation with LODs, biome textures, collision and instance manifests; custom skeleton hierarchies and NPZ skinning weights transferred into Blender vertex groups; validated per-bone animation clip transfer into Blender Actions.
+- **Blender and Unreal preparation:** validated Blender operation plans/bridge, custom armature and weight binding, animation baking/export, and Unreal Engine 5.8 asset bundles. Animated/skinned glTF scenes are preserved rather than flattened by static-mesh re-export. These are not claims of a live Blender or Unreal Editor session.
 - **Library and recovery:** asset catalog, export history, checkpoints, verified ZIP backup and safe restore.
 
 ## Kaggle setup hardening
@@ -22,28 +22,30 @@ The selected development repository is `redmrred3-hub/REDAI1` on `main`. Keep th
 - Kaggle workspace, generated outputs, checkpoints and Hunyuan source are kept under `/kaggle/working/RED_AI_CORE`, outside the Git checkout.
 - Hunyuan model weights remain in the mounted Kaggle dataset; they are not copied into GitHub or downloaded by the setup script.
 - Kaggle shape inference defaults to 8,000 chunks and enables model CPU offload in the smoke test when the upstream pipeline supports it.
+- The Kaggle notebook now exports the discovered model subfolder through `RED_AI_HUNYUAN_SHAPE_SUBFOLDER`, so the full RED AI runtime resolves the same mounted checkpoint path as the smoke-test launcher.
 - Dependency installation remains opt-in. `requirements-kaggle.txt` deliberately does not replace Kaggle's preinstalled `torch`/`torchvision` CUDA stack.
 
 ## CPU regression verification
 
-**PASS** — GitHub Actions run **51625222999** completed successfully on Python 3.11.18.
+<badge color="success">PASS</badge> GitHub Actions run **51714127781** completed successfully on Python 3.11.
 
-**54 tests passed across all 9 test files:**
+**63 tests passed across all 10 test files:**
 
 | Test suite | Passed |
 |---|---:|
-| Core and configuration | 8 |
+| Core and configuration | 9 |
 | 3D engines, Hunyuan adapter mocks, geometry and PBR | 10 |
 | AI understanding and assistant routing | 3 |
 | Terrain generation and exports | 7 |
-| Rigging and animation | 10 |
-| Blender validation/bridge mocks and Unreal export | 11 |
+| Rigging and animation | 11 |
+| Blender validation/bridge mocks and Unreal export | 15 |
 | Browser API and Gradio interface | 2 |
+| Runtime launcher static checks | 3 |
 | Full CPU asset pipeline integration | 1 |
 | Model library and recovery | 2 |
-| **Total** | **54** |
+| **Total** | **63** |
 
-This verifies CPU-side code paths, mocked Hunyuan inference, Studio construction/API behavior, terrain/animation, Blender bridge validation with a mock server, and offline Unreal bundle creation.
+The suite covers custom skeleton validation, skinning-weight bundle path validation, animation clip serialization, animated/skinned GLB preservation, Kaggle shape-subfolder configuration, Blender bridge validation with mocks, and offline Unreal bundle creation. This remains CPU/mock verification, not live application testing.
 
 ## Remaining runtime verification gates
 

@@ -17,24 +17,25 @@ This report separates implemented subsystems, automated CPU verification, and ru
 
 ## 2. Automated CPU regression — PASS
 
-GitHub Actions run **51625222999** completed successfully on Python 3.11.18.
+GitHub Actions run **51714127781** completed successfully on Python 3.11.
 
-**54 tests passed across 9 files:**
+**63 tests passed across 10 files:**
 
 | Test file | Passed |
 |---|---:|
-| `tests/test_core_and_config.py` | 8 |
+| `tests/test_core_and_config.py` | 9 |
 | `tests/test_engines_3d.py` | 10 |
 | `tests/test_intelligence.py` | 3 |
 | `tests/test_terrain_engine.py` | 7 |
-| `tests/test_animation_engine.py` | 10 |
-| `tests/test_blender_and_unreal.py` | 11 |
+| `tests/test_animation_engine.py` | 11 |
+| `tests/test_blender_and_unreal.py` | 15 |
 | `tests/test_browser_interface.py` | 2 |
 | `tests/test_full_integration.py` | 1 |
 | `tests/test_library_and_recovery.py` | 2 |
-| **Total** | **54** |
+| `tests/test_runtime_launchers.py` | 3 |
+| **Total** | **63** |
 
-The integration test exercises CPU procedural generation → geometry processing → PBR GLB → Blender instruction planning → Unreal asset bundle → library/checkpoint/backup. Hunyuan pipeline tests in this suite are mocked; they do not load the real model weights.
+The new CPU coverage checks custom rig hierarchy validation, skinning-weight bundle validation, animation clip bridge serialization, animated/skinned GLB preservation in the Unreal handoff, and Hunyuan model-subfolder environment resolution. Mocked Hunyuan and Blender tests do not prove live model inference or live Blender execution.
 
 ## 3. Hunyuan3D-2.1 GPU verification — NOT YET RUN
 
@@ -53,13 +54,12 @@ python scripts/kaggle_shape_smoke_test.py --image /kaggle/working/input.png
 ## 4. Blender and Unreal runtime boundaries
 
 - Blender operation validation and socket round-trip are verified against a mock TCP bridge server. **Live execution inside Blender 5.1.1 has not been verified.**
-- CPU rigging exports skeleton/weight data and Blender execution plans. The bridge currently creates its built-in armature presets rather than importing the custom CPU skeleton definition.
-- Procedural animation clips and preview data are JSON manifests, not binary animated GLB/FBX exports until the Blender execution stage is implemented and verified.
+- CPU skeleton hierarchies are now serialized into custom Blender armature operations; optional compressed NPZ weights are validated and assigned to Blender vertex groups. The bridge has a structured animation-clip action that creates per-bone location/quaternion keyframes in a Blender Action. The Blender export action includes animation for GLB/FBX. These paths are CPU-tested and statically validated, but still require live Blender runtime verification.
 - Unreal preparation creates validated GLB/OBJ bundles and reports. **Live Unreal Engine 5.8 Editor import is not verified.**
 
 ## 5. Verification summary
 
-- **CPU regression:** PASS — 54/54 tests.
+- **CPU regression:** PASS — 63/63 tests (GitHub Actions run 51714127781).
 - **Browser/API construction:** PASS in CI.
 - **Mocked Hunyuan adapter and CPU geometry/PBR:** PASS in CI.
 - **Real Hunyuan3D-2.1 GPU generation:** pending Kaggle runtime.
