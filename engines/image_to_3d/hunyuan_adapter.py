@@ -331,6 +331,8 @@ class HunyuanImageTo3DEngine:
         def _validated_int(name: str, value: Any, default: Any, minimum: int, maximum: int) -> int:
             candidate = default if value is None else value
             try:
+                if isinstance(candidate, bool):
+                    raise ValueError("boolean is not an integer parameter")
                 parsed = int(candidate)
                 if isinstance(candidate, float) and not candidate.is_integer():
                     raise ValueError("fractional value")
