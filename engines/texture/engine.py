@@ -188,20 +188,6 @@ class MaterialTextureEngine:
             params["margin"] = max(1, min(64, int(params.get("margin", 8))))
             params["wire_material"] = bool(params.get("wire_material", True))
 
-        elif action == "create_pbr_material":
-            if "roughness" in params:
-                r = float(params["roughness"])
-                if not (0.0 <= r <= 1.0):
-                    raise GenerationError("Material roughness must be between 0.0 and 1.0.", code="INVALID_PARAM")
-                    params["roughness"] = r
-            if "metallic" in params:
-                m = float(params["metallic"])
-                if not (0.0 <= m <= 1.0):
-                    raise GenerationError("Material metallic must be between 0.0 and 1.0.", code="INVALID_PARAM")
-                    params["metallic"] = m
-            if "emission_strength" in params:
-                params["emission_strength"] = max(0.0, min(50.0, float(params["emission_strength"])))
-
         # Submit via Blender bridge
         try:
             ctrl = self._get_blender_controller()
@@ -354,18 +340,30 @@ class MaterialTextureEngine:
                         ],
                         save_bundle_if_offline=False,
                     )
-                    if batch.get("executed_live") and batch.get("results"):
-                        baked = batch["results"][-1]
+                    results = batch.get("results") or []
+                    if (
+                        batch.get("executed_live")
+                        and batch.get("operation_count") == 2
+                        and len(results) == 2
+                    ):
+                        baked = results[-1] if isinstance(results[-1], dict) else {}
                         saved = baked.get("saved_files", {})
-                        if saved:
+                        valid_saved = {
+                            str(name): str(path)
+                            for name, path in saved.items()
+                            if path
+                            and Path(str(path)).is_file()
+                            and Path(str(path)).stat().st_size > 0
+                        } if isinstance(saved, dict) else {}
+                        if valid_saved and len(valid_saved) == len(saved):
                             return {
                                 "engine": "Blender_Cycles_Baker",
                                 "mesh_path": str(src),
                                 "output_dir": str(out_dir),
-                                "baked_maps": saved,
+                                "baked_maps": valid_saved,
                                 "object_name": baked.get("object_name"),
                             }
-                    log.info("Blender Cycles bridge did not produce baked maps; using CPU PBR.")
+                    log.info("Blender Cycles bridge did not complete both operations or produce valid bake files; using CPU PBR.")
             except Exception as exc:
                 log.info("Blender Cycles bake unavailable; using CPU PBR: %s", exc)
 
