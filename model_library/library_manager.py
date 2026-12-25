@@ -90,7 +90,7 @@ class ModelLibraryManager:
         name: str,
         source_type: str,
         mesh_path: Path | str,
-        project: str = "default",
+        project: Optional[str] = None,
         prompt: Optional[str] = None,
         input_path: Optional[Path | str] = None,
         tags: Optional[List[str]] = None,
@@ -102,7 +102,10 @@ class ModelLibraryManager:
             raise FileNotFoundError(f"Cannot register missing mesh in library: {src_mesh}")
 
         asset_id = f"asset_{uuid.uuid4().hex[:10]}"
-        safe_project = self.core.files.sanitize_filename(project, fallback="default")
+        active_project = project
+        if active_project is None:
+            active_project = self.core.config.get("library.active_project", "default")
+        safe_project = self.core.files.sanitize_filename(str(active_project or "default"), fallback="default")
         safe_name = self.core.files.sanitize_filename(name, fallback=asset_id)
         asset_dir = self.assets_root / safe_project / asset_id
         asset_dir.mkdir(parents=True, exist_ok=True)
