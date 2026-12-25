@@ -548,3 +548,23 @@ def test_hunyuan_rejects_invalid_generation_parameters_before_model_load(isolate
                 isolated_core.image_to_3d.generate(image_path, **params)
             assert expected in str(error.value).lower()
         acquire.assert_not_called()
+
+
+
+def test_text_to_3d_rejects_invalid_numeric_options_before_availability(isolated_core):
+    invalid = [
+        ({"steps": 0}, "steps"),
+        ({"steps": True}, "steps"),
+        ({"steps": 1.5}, "steps"),
+        ({"steps": 101}, "steps"),
+        ({"guidance": float("nan")}, "guidance"),
+        ({"guidance": 20.1}, "guidance"),
+        ({"octree_resolution": 32}, "octree_resolution"),
+        ({"octree_resolution": 513}, "octree_resolution"),
+        ({"allow_procedural_fallback": "yes"}, "boolean"),
+    ]
+    with patch.object(isolated_core.image_to_3d, "availability", side_effect=AssertionError("availability must not run")):
+        for options, expected in invalid:
+            with pytest.raises(GenerationError) as error:
+                isolated_core.text_to_3d.generate("A small robot", **options)
+            assert expected in str(error.value).lower()
