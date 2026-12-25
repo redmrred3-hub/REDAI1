@@ -364,7 +364,13 @@ def validate_blender_operation(
             for frame_values in raw_frames:
                 if not isinstance(frame_values, (list, tuple)) or len(frame_values) != 7:
                     raise ValidationError("Animation samples must contain position XYZ and quaternion XYZW.", code="INVALID_ANIMATION_SAMPLE")
-                values = [float(value) for value in frame_values]
+                try:
+                    values = [float(value) for value in frame_values]
+                except (TypeError, ValueError, OverflowError) as exc:
+                    raise ValidationError(
+                        "Animation samples must contain numeric position and quaternion values.",
+                        code="INVALID_ANIMATION_SAMPLE",
+                    ) from exc
                 if any(not math.isfinite(value) or abs(value) > 100000.0 for value in values):
                     raise ValidationError("Animation samples must be finite and bounded.", code="INVALID_ANIMATION_SAMPLE")
                 norm = math.sqrt(sum(value * value for value in values[3:]))
@@ -377,9 +383,22 @@ def validate_blender_operation(
         if total_samples > 100000:
             raise ValidationError("Animation clip exceeds 100,000 total bone samples.", code="ANIMATION_TOO_LARGE")
         params["tracks"] = clean_tracks
-        params["action_name"] = str(params.get("action_name", "RED_AI_Animation"))[:64] or "RED_AI_Animation"
-        params["frame_start"] = max(1, int(params.get("frame_start", 1)))
-        params["fps"] = max(12, min(120, int(params.get("fps", 24))))
+        params["action_name"] = str(params.get("action_name", "RED_AI_Animation")).strip()[:64] or "RED_AI_Animation"
+        try:
+            frame_start = int(params.get("frame_start", 1))
+            fps = int(params.get("fps", 24))
+        except (TypeError, ValueError, OverflowError) as exc:
+            raise ValidationError(
+                "Animation frame_start and fps must be integers.",
+                code="INVALID_ANIMATION_TIMING",
+            ) from exc
+        if not 1 <= frame_start <= 1_000_000 or not 12 <= fps <= 120:
+            raise ValidationError(
+                "Animation frame_start must be 1..1,000,000 and fps must be 12..120.",
+                code="INVALID_ANIMATION_TIMING",
+            )
+        params["frame_start"] = frame_start
+        params["fps"] = fps
         interpolation = str(params.get("interpolation", "LINEAR")).upper()
         if interpolation not in {"LINEAR", "BEZIER", "CONSTANT"}:
             raise ValidationError(
