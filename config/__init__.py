@@ -39,9 +39,23 @@ class ConfigManager:
     def __init__(self, config_path: Optional[Path | str] = None, overrides: Optional[Dict[str, Any]] = None):
         self.config_path = Path(config_path) if config_path else DEFAULT_CONFIG_PATH
         self._raw = self._load_yaml(self.config_path)
+        self.environment = self._resolve_environment()
+
+        # Load persisted Studio/user choices on restart when using the canonical
+        # default config. Explicit config files remain isolated and predictable.
+        if config_path is None:
+            raw_paths = self._raw.get("paths", {})
+            workspace = self._resolve_workspace(raw_paths)
+            storage_override = os.environ.get("RED_AI_STORAGE", "").strip()
+            storage_candidate = Path(storage_override) if storage_override else Path(str(raw_paths.get("storage_dir") or "storage"))
+            storage_dir = storage_candidate if storage_candidate.is_absolute() else workspace / storage_candidate
+            active_config = storage_dir / "active_config.yaml"
+            if active_config.is_file():
+                self._raw = _deep_merge(self._raw, self._load_yaml(active_config))
+                self.environment = self._resolve_environment()
+
         if overrides:
             self._raw = _deep_merge(self._raw, overrides)
-        self.environment = self._resolve_environment()
         self.data = self._apply_runtime_resolution(self._raw)
 
     @staticmethod
