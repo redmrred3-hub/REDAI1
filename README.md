@@ -23,6 +23,14 @@
 
 ---
 
+## Character and AI Motion Tools
+
+The optional Character & Motion Studio connects:
+- [Humanoit](https://github.com/azakhary/humanoit) for editable character authoring and rigged GLB export.
+- [kimodo.cpp](https://github.com/localai-org/kimodo.cpp) for text-prompted human/robot skeleton motion.
+
+RED AI can inspect configured installations, explicitly launch the local editors, import a Humanoit rigged GLB into the asset library, and import/retarget a Kimodo skeleton-animation GLB onto a Humanoit skin hierarchy. The retargeted clip is registered in RED AI's animation engine; final skinned GLB/FBX baking still uses the existing Blender export stage. Setup, model downloads and motion generation are user-initiated. See [Character & Motion Integration](docs/CHARACTER_AND_MOTION_INTEGRATION.md).
+
 ## Current Build Status
 
 The canonical development repository is `redmrred3-hub/REDAI1`. See [docs/BUILD_STATUS.md](docs/BUILD_STATUS.md).
