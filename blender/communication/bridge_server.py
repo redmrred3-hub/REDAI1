@@ -565,6 +565,19 @@ def execute_bpy_action(action: str, params: Dict[str, Any], confirmed: bool = Fa
 
     if action == "create_pbr_material":
         name = str(params.get("name", "RED_AI_Material"))
+        preset = str(params.get("preset", "custom")).lower()
+        profiles = {
+            "metal": {"base_color": [0.42, 0.46, 0.50, 1.0], "roughness": 0.28, "metallic": 1.0},
+            "plastic": {"base_color": [0.12, 0.24, 0.42, 1.0], "roughness": 0.32, "metallic": 0.0},
+            "rubber": {"base_color": [0.035, 0.035, 0.035, 1.0], "roughness": 0.88, "metallic": 0.0},
+            "wood": {"base_color": [0.30, 0.16, 0.075, 1.0], "roughness": 0.72, "metallic": 0.0},
+            "ceramic": {"base_color": [0.78, 0.76, 0.70, 1.0], "roughness": 0.22, "metallic": 0.0},
+            "glass": {"base_color": [0.82, 0.92, 1.0, 1.0], "roughness": 0.08, "metallic": 0.0, "transmission": 1.0},
+            "emissive": {"base_color": [0.08, 0.35, 0.9, 1.0], "roughness": 0.3, "metallic": 0.0, "emission_strength": 2.0},
+            "custom": {},
+        }
+        profile = dict(profiles[preset])
+        profile.update(params)
         mat = bpy.data.materials.get(name) or bpy.data.materials.new(name=name)
         mat.use_nodes = True
         nodes = mat.node_tree.nodes
@@ -574,15 +587,18 @@ def execute_bpy_action(action: str, params: Dict[str, Any], confirmed: bool = Fa
             bsdf = nodes.new(type="ShaderNodeBsdfPrincipled")
             out = nodes.new(type="ShaderNodeOutputMaterial")
             mat.node_tree.links.new(bsdf.outputs["BSDF"], out.inputs["Surface"])
-        _set_principled_input(bsdf, ["Base Color"], tuple(float(v) for v in params.get("base_color", [0.8, 0.8, 0.8, 1.0])))
-        _set_principled_input(bsdf, ["Roughness"], float(params.get("roughness", 0.5)))
-        _set_principled_input(bsdf, ["Metallic"], float(params.get("metallic", 0.0)))
-        _set_principled_input(bsdf, ["Specular IOR Level", "Specular"], float(params.get("specular", 0.5)))
-        if "emission_color" in params:
-            _set_principled_input(bsdf, ["Emission Color", "Emission"], tuple(float(v) for v in params["emission_color"]))
-        if "emission_strength" in params:
-            _set_principled_input(bsdf, ["Emission Strength"], float(params["emission_strength"]))
-        return {"ok": True, "material_name": mat.name}
+        _set_principled_input(bsdf, ["Base Color"], tuple(float(v) for v in profile.get("base_color", [0.8, 0.8, 0.8, 1.0])))
+        _set_principled_input(bsdf, ["Roughness"], float(profile.get("roughness", 0.5)))
+        _set_principled_input(bsdf, ["Metallic"], float(profile.get("metallic", 0.0)))
+        _set_principled_input(bsdf, ["Specular IOR Level", "Specular"], float(profile.get("specular", 0.5)))
+        if "transmission" in profile:
+            _set_principled_input(bsdf, ["Transmission Weight", "Transmission"], float(profile["transmission"]))
+        if "emission_color" in profile or preset == "emissive":
+            emission = profile.get("emission_color", profile.get("base_color", [0.08, 0.35, 0.9, 1.0]))
+            _set_principled_input(bsdf, ["Emission Color", "Emission"], tuple(float(v) for v in emission))
+        if "emission_strength" in profile:
+            _set_principled_input(bsdf, ["Emission Strength"], float(profile["emission_strength"]))
+        return {"ok": True, "material_name": mat.name, "preset": preset}
 
     if action == "assign_material":
         obj = _resolve_object(bpy, params.get("object_name"))
