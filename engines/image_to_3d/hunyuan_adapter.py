@@ -328,11 +328,54 @@ class HunyuanImageTo3DEngine:
                 code="UNSUPPORTED_IMAGE",
             )
 
-        steps_val = int(steps or self.core.config.get("image_to_3d.default_steps", 25))
-        guidance_val = float(guidance if guidance is not None else self.core.config.get("image_to_3d.default_guidance", 5.0))
-        octree_val = int(octree_resolution or self.core.config.get("image_to_3d.default_octree_resolution", 256))
-        chunks_val = int(num_chunks or self.core.config.get("image_to_3d.default_num_chunks", 8000))
-        seed_val = int(seed if seed is not None else self.core.config.get("image_to_3d.default_seed", 1234))
+        def _validated_int(name: str, value: Any, default: Any, minimum: int, maximum: int) -> int:
+            candidate = default if value is None else value
+            try:
+                parsed = int(candidate)
+                if isinstance(candidate, float) and not candidate.is_integer():
+                    raise ValueError("fractional value")
+                if isinstance(candidate, str) and str(parsed) != candidate.strip():
+                    raise ValueError("not an integer")
+            except (TypeError, ValueError, OverflowError) as exc:
+                raise GenerationError(f"{name} must be an integer.", code="INVALID_GENERATION_PARAMETER") from exc
+            if parsed < minimum or parsed > maximum:
+                raise GenerationError(
+                    f"{name} must be between {minimum} and {maximum}.",
+                    code="INVALID_GENERATION_PARAMETER",
+                )
+            return parsed
+
+        def _validated_float(name: str, value: Any, default: Any, minimum: float, maximum: float) -> float:
+            candidate = default if value is None else value
+            try:
+                import math
+                parsed = float(candidate)
+            except (TypeError, ValueError, OverflowError) as exc:
+                raise GenerationError(f"{name} must be a finite number.", code="INVALID_GENERATION_PARAMETER") from exc
+            if not math.isfinite(parsed) or parsed < minimum or parsed > maximum:
+                raise GenerationError(
+                    f"{name} must be between {minimum:g} and {maximum:g}.",
+                    code="INVALID_GENERATION_PARAMETER",
+                )
+            return parsed
+
+        steps_val = _validated_int("steps", steps, self.core.config.get("image_to_3d.default_steps", 25), 1, 100)
+        guidance_val = _validated_float("guidance", guidance, self.core.config.get("image_to_3d.default_guidance", 5.0), 0.0, 20.0)
+        octree_val = _validated_int("octree_resolution", octree_resolution, self.core.config.get("image_to_3d.default_octree_resolution", 256), 64, 512)
+        chunks_val = _validated_int("num_chunks", num_chunks, self.core.config.get("image_to_3d.default_num_chunks", 8000), 1, 100000)
+        seed_val = _validated_int("seed", seed, self.core.config.get("image_to_3d.default_seed", 1234), 0, 4294967295)
+        if export_formats is not None:
+            if not isinstance(export_formats, (list, tuple)) or not export_formats:
+                raise GenerationError("export_formats must be a non-empty list.", code="INVALID_EXPORT_FORMAT")
+            normalized_formats = [str(item).strip().lower() for item in export_formats]
+            supported_formats = {str(item).lower() for item in self.core.geometry.SUPPORTED_FORMATS}
+            unsupported = sorted(set(normalized_formats) - supported_formats)
+            if unsupported:
+                raise GenerationError(
+                    f"Unsupported export format(s): {', '.join(unsupported)}.",
+                    code="INVALID_EXPORT_FORMAT",
+                )
+
         rembg_flag = bool(
             self.core.config.get("image_to_3d.enable_background_removal", True)
             if remove_background is None
