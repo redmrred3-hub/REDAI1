@@ -16,6 +16,16 @@ from intelligence.prompt_enhancer import enhance_3d_prompt
 
 log = logging.getLogger("red_ai.text_to_3d")
 
+def _unique_output_stem(output_dir: Path, requested_stem: str) -> str:
+    """Avoid overwriting earlier text-to-3D assets or their export sidecars."""
+    candidate = requested_stem
+    suffix = 2
+    while any(output_dir.glob(f"{candidate}.*")):
+        candidate = f"{requested_stem}_{suffix}"
+        suffix += 1
+    return candidate
+
+
 
 def _make_box(
     extents: tuple[float, float, float],
@@ -470,7 +480,9 @@ class TextTo3DEngine:
         out_dir = self.core.config.path("output_dir")
         out_dir.mkdir(parents=True, exist_ok=True)
         safe_name = self.core.files.sanitize_filename(parsed["asset_name"], fallback="prompt_mesh")
-        raw_glb = out_dir / f"RED_AI_{safe_name}_{seed_val}.glb"
+        requested_stem = f"RED_AI_{safe_name}_{seed_val}"
+        asset_stem = _unique_output_stem(out_dir, requested_stem)
+        raw_glb = out_dir / f"{asset_stem}.glb"
         mesh.export(str(raw_glb))
 
         geom_res = self.core.geometry.process(
