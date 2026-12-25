@@ -657,7 +657,7 @@ def test_custom_skinning_weight_bundle_path_validation(tmp_path):
 
 def test_rigged_wave_targets_named_biped_arm_bone(isolated_core):
     plan = isolated_core.blender_intelligence.translate(
-        "Create a robot with biped rig armature and animate wave 72 frames at 30 fps"
+        "Create a crate, add a biped rig armature, and animate a wave for 72 frames at 30 fps"
     )
     animation = next(
         op for op in plan["operations"]
