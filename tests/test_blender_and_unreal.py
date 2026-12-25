@@ -990,3 +990,17 @@ def test_apply_pbr_textures_validation_and_path_safety(tmp_path: Path):
             }},
             allowed_roots=[tmp_path],
         )
+
+
+def test_nlu_recognizes_rig_and_animation_requests_without_verb_form():
+    from blender.operations.nlu import IntentUnderstandingEngine
+
+    parsed = IntentUnderstandingEngine.parse(
+        "Create a humanoid character, add a rig and animation, use a wave for 96 frames at 30 fps"
+    )
+    assert parsed.wants_rig is True
+    assert parsed.rig_preset == "biped_simple"
+    assert parsed.wants_animation is True
+    assert parsed.animation_type == "wave"
+    assert parsed.animation_frames == 96
+    assert parsed.animation_fps == 30
