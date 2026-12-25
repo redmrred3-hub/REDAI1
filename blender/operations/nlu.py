@@ -8,15 +8,16 @@ from typing import Any, Dict, List, Optional, Set, Tuple
 from engines.texture.pbr_generator import MATERIAL_PRESETS, resolve_preset_name
 
 _MATERIAL_LIBRARY: Dict[str, Dict[str, Any]] = {
-    "dark_walnut": {"name": "M_Dark_Walnut", "base_color": [0.16, 0.08, 0.04, 1.0], "roughness": 0.42, "metallic": 0.0},
-    "walnut": {"name": "M_Dark_Walnut", "base_color": [0.18, 0.09, 0.045, 1.0], "roughness": 0.44, "metallic": 0.0},
-    "polished_oak": {"name": "M_Polished_Oak", "base_color": [0.48, 0.28, 0.13, 1.0], "roughness": 0.22, "metallic": 0.0},
-    "oak_wood": {"name": "M_Oak_Wood", "base_color": [0.42, 0.24, 0.12, 1.0], "roughness": 0.56, "metallic": 0.0},
-    "brushed_steel": {"name": "M_Brushed_Steel", "base_color": [0.66, 0.69, 0.73, 1.0], "roughness": 0.26, "metallic": 0.95},
-    "dark_industrial": {"name": "M_Dark_Industrial", "base_color": [0.14, 0.15, 0.18, 1.0], "roughness": 0.46, "metallic": 0.80},
-    "weathered_concrete": {"name": "M_Concrete", "base_color": [0.42, 0.41, 0.39, 1.0], "roughness": 0.88, "metallic": 0.0},
-    "matte_plastic": {"name": "M_Matte_Plastic", "base_color": [0.16, 0.17, 0.20, 1.0], "roughness": 0.78, "metallic": 0.0},
+    "dark_walnut": {"preset": "wood", "name": "M_Dark_Walnut", "base_color": [0.16, 0.08, 0.04, 1.0], "roughness": 0.42, "metallic": 0.0},
+    "walnut": {"preset": "wood", "name": "M_Dark_Walnut", "base_color": [0.18, 0.09, 0.045, 1.0], "roughness": 0.44, "metallic": 0.0},
+    "polished_oak": {"preset": "wood", "name": "M_Polished_Oak", "base_color": [0.48, 0.28, 0.13, 1.0], "roughness": 0.22, "metallic": 0.0},
+    "oak_wood": {"preset": "wood", "name": "M_Oak_Wood", "base_color": [0.42, 0.24, 0.12, 1.0], "roughness": 0.56, "metallic": 0.0},
+    "brushed_steel": {"preset": "metal", "name": "M_Brushed_Steel", "base_color": [0.66, 0.69, 0.73, 1.0], "roughness": 0.26, "metallic": 0.95},
+    "dark_industrial": {"preset": "metal", "name": "M_Dark_Industrial", "base_color": [0.14, 0.15, 0.18, 1.0], "roughness": 0.46, "metallic": 0.80},
+    "weathered_concrete": {"preset": "custom", "name": "M_Concrete", "base_color": [0.42, 0.41, 0.39, 1.0], "roughness": 0.88, "metallic": 0.0},
+    "matte_plastic": {"preset": "plastic", "name": "M_Matte_Plastic", "base_color": [0.16, 0.17, 0.20, 1.0], "roughness": 0.78, "metallic": 0.0},
     "cyber_neon_metal": {
+        "preset": "emissive",
         "name": "M_RGB_Accent",
         "base_color": [0.10, 0.11, 0.15, 1.0],
         "roughness": 0.22,
@@ -24,8 +25,11 @@ _MATERIAL_LIBRARY: Dict[str, Dict[str, Any]] = {
         "emission_color": [0.85, 0.14, 0.38, 1.0],
         "emission_strength": 5.0,
     },
-    "gold_brass": {"name": "M_Gold_Brass", "base_color": [0.82, 0.62, 0.22, 1.0], "roughness": 0.24, "metallic": 0.96},
-    "carbon_fiber": {"name": "M_Carbon_Fiber", "base_color": [0.08, 0.09, 0.11, 1.0], "roughness": 0.30, "metallic": 0.28},
+    "gold_brass": {"preset": "metal", "name": "M_Gold_Brass", "base_color": [0.82, 0.62, 0.22, 1.0], "roughness": 0.24, "metallic": 0.96},
+    "carbon_fiber": {"preset": "custom", "name": "M_Carbon_Fiber", "base_color": [0.08, 0.09, 0.11, 1.0], "roughness": 0.30, "metallic": 0.28},
+    "ceramic": {"preset": "ceramic", "name": "M_Ceramic", "base_color": [0.78, 0.76, 0.70, 1.0], "roughness": 0.22, "metallic": 0.0},
+    "glass": {"preset": "glass", "name": "M_Glass", "base_color": [0.82, 0.92, 1.0, 1.0], "roughness": 0.08, "metallic": 0.0, "transmission": 1.0},
+    "rubber": {"preset": "rubber", "name": "M_Rubber", "base_color": [0.035, 0.035, 0.035, 1.0], "roughness": 0.88, "metallic": 0.0},
 }
 
 _COLOR_RGBA: Dict[str, List[float]] = {
