@@ -951,10 +951,13 @@ def execute_bpy_action(action: str, params: Dict[str, Any], confirmed: bool = Fa
         return {"ok": True, "object_name": target.name, "cutter": cutter.name, "workflow": wf, "side": side, "count": count}
 
     if action == "create_armature":
-        target = _resolve_object(bpy, params.get("target") or params.get("object_name"))
-        if target is None:
+        requested_target = params.get("target") or params.get("object_name")
+        target = _resolve_object(bpy, requested_target)
+        if target is None and not requested_target:
             active = bpy.context.view_layer.objects.active
             target = active if active is not None and active.type == "MESH" else None
+        if requested_target and target is None:
+            return {"ok": False, "error": f"Armature target '{requested_target}' was not found; no active-object fallback was used."}
         _ensure_object_mode(bpy)
         if target is not None and target.type == "MESH":
             bpy.context.view_layer.update()
@@ -1244,10 +1247,13 @@ def execute_bpy_action(action: str, params: Dict[str, Any], confirmed: bool = Fa
         return {"ok": True, "object_name": obj.name, "baked_frames": [f_start, f_end], "bake_types": sorted(bake_types)}
 
     if action == "bake_textures":
-        obj = _resolve_object(bpy, params.get("target") or params.get("object_name"))
-        if obj is None:
+        requested_target = params.get("target") or params.get("object_name")
+        obj = _resolve_object(bpy, requested_target)
+        if obj is None and not requested_target:
             active = bpy.context.view_layer.objects.active
             obj = active if active is not None and active.type == "MESH" else None
+        if requested_target and obj is None:
+            return {"ok": False, "error": f"Texture-bake target '{requested_target}' was not found; no active-object fallback was used."}
         if obj is None or obj.type != "MESH":
             return {"ok": False, "error": "Texture baking requires a MESH object."}
         _ensure_object_mode(bpy)
