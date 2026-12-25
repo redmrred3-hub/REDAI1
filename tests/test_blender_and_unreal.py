@@ -708,6 +708,17 @@ def test_apply_animation_clip_schema_validation():
             "params": {"tracks": {"root": [[0, 0, 0, 0, 0, 0, 0]]}},
         })
 
+    # Whitespace-normalized names must not silently overwrite one another.
+    with pytest.raises(ValidationError) as exc_info:
+        validate_blender_operation({
+            "action": "apply_animation_clip",
+            "params": {"tracks": {
+                "root": [[0, 0, 0, 0, 0, 0, 1]],
+                " root ": [[1, 0, 0, 0, 0, 0, 1]],
+            }},
+        })
+    assert exc_info.value.code == "DUPLICATE_ANIMATION_TRACK"
+
 
 def test_unreal_export_preserves_animated_skinned_glb(isolated_core, tmp_path, monkeypatch):
     import sys
