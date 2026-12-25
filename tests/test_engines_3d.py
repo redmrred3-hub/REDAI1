@@ -35,6 +35,14 @@ def test_image_to_3d_input_validation(isolated_core, tmp_path: Path):
         isolated_core.image_to_3d.generate(bad_ext)
 
 
+def test_text_to_3d_output_names_do_not_overwrite_existing_assets(tmp_path: Path):
+    from engines.text_to_3d.pipeline import _unique_output_stem
+
+    assert _unique_output_stem(tmp_path, "RED_AI_spaceship_42") == "RED_AI_spaceship_42"
+    (tmp_path / "RED_AI_spaceship_42.glb").write_bytes(b"existing asset")
+    assert _unique_output_stem(tmp_path, "RED_AI_spaceship_42") == "RED_AI_spaceship_42_2"
+
+
 def test_hunyuan_asset_names_do_not_overwrite_existing_outputs(tmp_path: Path):
     from engines.image_to_3d.hunyuan_adapter import _unique_asset_stem
 
