@@ -366,23 +366,48 @@ class HunyuanImageTo3DEngine:
         octree_val = _validated_int("octree_resolution", octree_resolution, self.core.config.get("image_to_3d.default_octree_resolution", 256), 64, 512)
         chunks_val = _validated_int("num_chunks", num_chunks, self.core.config.get("image_to_3d.default_num_chunks", 8000), 1, 100000)
         seed_val = _validated_int("seed", seed, self.core.config.get("image_to_3d.default_seed", 1234), 0, 4294967295)
-        if export_formats is not None:
+        if export_formats is None:
+            configured_formats = self.core.config.get("geometry.default_export_formats", ["glb", "obj"])
+            if not isinstance(configured_formats, (list, tuple)) or not configured_formats:
+                raise GenerationError(
+                    "geometry.default_export_formats must be a non-empty list.",
+                    code="INVALID_EXPORT_CONFIGURATION",
+                )
+            requested_formats = list(configured_formats)
+        else:
             if not isinstance(export_formats, (list, tuple)) or not export_formats:
                 raise GenerationError("export_formats must be a non-empty list.", code="INVALID_EXPORT_FORMAT")
-            normalized_formats = [str(item).strip().lower() for item in export_formats]
-            supported_formats = {str(item).lower() for item in self.core.geometry.SUPPORTED_FORMATS}
-            unsupported = sorted(set(normalized_formats) - supported_formats)
-            if unsupported:
-                raise GenerationError(
-                    f"Unsupported export format(s): {', '.join(unsupported)}.",
-                    code="INVALID_EXPORT_FORMAT",
-                )
+            requested_formats = list(export_formats)
 
-        rembg_flag = bool(
-            self.core.config.get("image_to_3d.enable_background_removal", True)
-            if remove_background is None
-            else remove_background
-        )
+        if any(not isinstance(item, str) or not item.strip() for item in requested_formats):
+            raise GenerationError("Every export format must be a non-empty string.", code="INVALID_EXPORT_FORMAT")
+        normalized_formats = [item.strip().lower() for item in requested_formats]
+        if len(normalized_formats) != len(set(normalized_formats)):
+            raise GenerationError("export_formats must not contain duplicate formats.", code="INVALID_EXPORT_FORMAT")
+        supported_formats = {str(item).lower() for item in self.core.geometry.SUPPORTED_FORMATS}
+        unsupported = sorted(set(normalized_formats) - supported_formats)
+        if unsupported:
+            raise GenerationError(
+                f"Unsupported export format(s): {', '.join(unsupported)}.",
+                code="INVALID_EXPORT_FORMAT",
+            )
+        if not isinstance(process_geometry, bool) or not isinstance(project_colors, bool):
+            raise GenerationError("process_geometry and project_colors must be booleans.", code="INVALID_GENERATION_PARAMETER")
+        if not process_geometry and any(fmt != "glb" for fmt in normalized_formats):
+            raise GenerationError(
+                "Additional export formats require process_geometry=True.",
+                code="INVALID_EXPORT_FORMAT",
+            )
+
+        configured_remove_background = self.core.config.get("image_to_3d.enable_background_removal", True)
+        if not isinstance(configured_remove_background, bool):
+            raise GenerationError(
+                "image_to_3d.enable_background_removal must be true or false.",
+                code="INVALID_GENERATION_CONFIGURATION",
+            )
+        if remove_background is not None and not isinstance(remove_background, bool):
+            raise GenerationError("remove_background must be a boolean.", code="INVALID_GENERATION_PARAMETER")
+        rembg_flag = configured_remove_background if remove_background is None else remove_background
 
         if task_id:
             self.core.tasks.update_progress(task_id, 15.0, "preparing_image")
@@ -472,11 +497,9 @@ class HunyuanImageTo3DEngine:
         final_path = raw_glb
         exports: Dict[str, Any] = {"glb": {"path": str(raw_glb), "format": "glb", "size_bytes": raw_glb.stat().st_size}}
         if process_geometry:
-            formats = export_formats or list(self.core.config.get("geometry.default_export_formats", ["glb", "obj"]))
-            log.info("Running fast geometry validation & export (%s)...", ", ".join(formats))
+            log.info("Running fast geometry validation & export (%s)...", ", ".join(normalized_formats))
             geometry_report = self.core.geometry.inspect(mesh, fast=True)
-            for fmt in formats:
-                ext = fmt.lower()
+            for ext in normalized_formats:
                 if ext == "glb":
                     continue
                 target = raw_glb.with_suffix(f".{ext}")
