@@ -98,6 +98,16 @@ def _load_validated_input_image(image_path: Path) -> Image.Image:
         ) from exc
 
 
+def _unique_asset_stem(output_dir: Path, requested_stem: str) -> str:
+    """Choose a non-overwriting basename for a new generated asset and its sidecars."""
+    candidate = requested_stem
+    suffix = 2
+    while any(output_dir.glob(f"{candidate}.*")):
+        candidate = f"{requested_stem}_{suffix}"
+        suffix += 1
+    return candidate
+
+
 def _move_pipeline_device(pipeline: Any, device: str) -> None:
     """Safely move Hunyuan3D pipeline and all nested nn.Module submodules between GPU and CPU RAM."""
     if getattr(pipeline, "_redai_cpu_offload", False):
@@ -391,7 +401,9 @@ class HunyuanImageTo3DEngine:
         out_dir = self.core.config.path("output_dir")
         out_dir.mkdir(parents=True, exist_ok=True)
         safe_stem = self.core.files.sanitize_filename(src.stem, fallback="image")
-        raw_glb = out_dir / f"RED_AI_{safe_stem}_{seed_val}.glb"
+        requested_stem = f"RED_AI_{safe_stem}_{seed_val}"
+        asset_stem = _unique_asset_stem(out_dir, requested_stem)
+        raw_glb = out_dir / f"{asset_stem}.glb"
 
         # Strip tiny isolated Marching Cubes floaters before UVs/export while preserving speed on high-poly meshes
         if len(mesh.faces) <= 80000:
@@ -426,9 +438,9 @@ class HunyuanImageTo3DEngine:
         color_mode = "shape_only_with_uvs"
         if project_colors:
             # Save the background-removed RGBA cutout temporarily so projection uses the clean foreground
-            cutout_path = out_dir / f"RED_AI_{safe_stem}_{seed_val}_cutout.png"
+            cutout_path = out_dir / f"{asset_stem}_cutout.png"
             prepared_image.save(str(cutout_path))
-            proj_glb = out_dir / f"RED_AI_{safe_stem}_{seed_val}_colored.glb"
+            proj_glb = out_dir / f"{asset_stem}_colored.glb"
             tex_res = self.core.texture.apply_material(
                 mesh_path=raw_glb,
                 image_path=cutout_path,
