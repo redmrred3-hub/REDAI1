@@ -815,3 +815,43 @@ def test_unreal_export_fails_closed_when_gltf_metadata_cannot_be_read(isolated_c
             apply_pbr_if_untextured=False,
         )
     assert exc_info.value.code == "UE_GLTF_INSPECTION_FAILED"
+
+
+
+def test_unreal_gltf_dependency_copy_decodes_uri_paths_and_rejects_traversal(tmp_path):
+    from types import SimpleNamespace
+    from exports.unreal_exporter import _copy_gltf_dependencies
+
+    source_root = tmp_path / "source"
+    destination_root = tmp_path / "bundle" / "SourceScene"
+    source_root.mkdir()
+    (source_root / "my texture.bin").write_bytes(b"texture-data")
+
+    warnings = _copy_gltf_dependencies(
+        source_root / "scene.gltf",
+        destination_root,
+        ([SimpleNamespace(uri="my%20texture.bin")],),
+    )
+    assert warnings == []
+    assert (destination_root / "my texture.bin").read_bytes() == b"texture-data"
+
+    with pytest.raises(ValidationError) as exc_info:
+        _copy_gltf_dependencies(
+            source_root / "scene.gltf",
+            destination_root,
+            ([SimpleNamespace(uri="../outside.bin")],),
+        )
+    assert exc_info.value.code == "UE_GLTF_DEPENDENCY"
+
+
+def test_unreal_gltf_dependency_copy_reports_external_resources(tmp_path):
+    from types import SimpleNamespace
+    from exports.unreal_exporter import _copy_gltf_dependencies
+
+    warnings = _copy_gltf_dependencies(
+        tmp_path / "scene.gltf",
+        tmp_path / "bundle",
+        ([SimpleNamespace(uri="https://assets.example.test/texture.bin")],),
+    )
+    assert len(warnings) == 1
+    assert "External glTF dependency was not bundled" in warnings[0]

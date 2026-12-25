@@ -5,8 +5,53 @@ from datetime import datetime, timezone
 import json
 from pathlib import Path
 from typing import Any, Dict, List, Optional
+from urllib.parse import unquote, urlsplit
+
 
 from core.exceptions import ValidationError
+
+
+def _copy_gltf_dependencies(source_file: Path, destination_dir: Path, resources: list) -> List[str]:
+    """Copy local glTF URI resources safely, preserving URI paths in the copied scene."""
+    warnings: List[str] = []
+    source_root = source_file.parent.resolve()
+    destination_root = destination_dir.resolve()
+    for resource in resources:
+        for item in (resource or []):
+            uri = getattr(item, "uri", None)
+            if not uri or uri.startswith("data:"):
+                continue
+            parsed = urlsplit(uri)
+            if parsed.scheme or parsed.netloc:
+                warnings.append(f"External glTF dependency was not bundled: {uri}")
+                continue
+            if parsed.query or parsed.fragment:
+                raise ValidationError(
+                    f"glTF dependency URI query/fragment is unsupported for local bundling: {uri}",
+                    code="UE_GLTF_DEPENDENCY",
+                )
+            decoded_path = unquote(parsed.path)
+            relative_path = Path(decoded_path)
+            if relative_path.is_absolute() or not relative_path.parts or ".." in relative_path.parts:
+                raise ValidationError(
+                    f"Animated glTF dependency path is unsafe: {uri}",
+                    code="UE_GLTF_DEPENDENCY",
+                )
+            source_resource = (source_root / relative_path).resolve()
+            destination_resource = (destination_root / relative_path).resolve()
+            if (
+                not source_resource.is_relative_to(source_root)
+                or not destination_resource.is_relative_to(destination_root)
+                or not source_resource.is_file()
+            ):
+                raise ValidationError(
+                    f"Animated glTF dependency is missing or outside the source folder: {uri}",
+                    code="UE_GLTF_DEPENDENCY",
+                )
+            destination_resource.parent.mkdir(parents=True, exist_ok=True)
+            import shutil
+            shutil.copy2(source_resource, destination_resource)
+    return warnings
 
 
 class UnrealExporter:
@@ -125,18 +170,14 @@ class UnrealExporter:
                 source_scene_dir.mkdir(parents=True, exist_ok=True)
                 source_scene_path = source_scene_dir / src.name
                 shutil.copy2(src, source_scene_path)
-                # Copy local URI dependencies while retaining their relative paths.
-                for collection in (getattr(g_probe, "buffers", []) or [], getattr(g_probe, "images", []) or []):
-                    for resource in collection:
-                        uri = getattr(resource, "uri", None)
-                        if not uri or uri.startswith("data:") or "://" in uri:
-                            continue
-                        source_resource = (src.parent / uri).resolve()
-                        if not source_resource.is_relative_to(src.parent.resolve()) or not source_resource.is_file():
-                            raise ValidationError(f"Animated glTF dependency is missing or outside the source folder: {uri}", code="UE_GLTF_DEPENDENCY")
-                        destination = source_scene_dir / Path(uri)
-                        destination.parent.mkdir(parents=True, exist_ok=True)
-                        shutil.copy2(source_resource, destination)
+                # Copy local URI dependencies while retaining their encoded URI
+                # strings in the scene. Decode only for filesystem access.
+                dependency_warnings = _copy_gltf_dependencies(
+                    src,
+                    source_scene_dir,
+                    (getattr(g_probe, "buffers", []) or [], getattr(g_probe, "images", []) or []),
+                )
+                warnings.extend(dependency_warnings)
 
         # Detect an existing base-color texture so the optional PBR pass does
         # not overwrite a material that is already textured.

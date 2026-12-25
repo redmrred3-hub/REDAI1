@@ -105,6 +105,7 @@ def main() -> int:
         print(f"BLOCKER: Hunyuan import failed: {type(exc).__name__}: {exc}")
         return 7
 
+    pipeline = None
     try:
         print("Loading Hunyuan3D-2.1 shape checkpoint...")
         pipeline = Hunyuan3DDiTFlowMatchingPipeline.from_pretrained(
@@ -165,6 +166,14 @@ def main() -> int:
     except Exception as exc:
         print(f"GENERATION FAILED: {type(exc).__name__}: {exc}")
         raise
+    finally:
+        if pipeline is not None:
+            del pipeline
+        try:
+            if torch.cuda.is_available():
+                torch.cuda.empty_cache()
+        except Exception:
+            pass
 
 
 if __name__ == "__main__":
