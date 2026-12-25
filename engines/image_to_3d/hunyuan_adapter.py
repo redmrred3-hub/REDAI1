@@ -102,7 +102,7 @@ def _unique_asset_stem(output_dir: Path, requested_stem: str) -> str:
     """Choose a non-overwriting basename for a new generated asset and its sidecars."""
     candidate = requested_stem
     suffix = 2
-    while any(output_dir.glob(f"{candidate}.*")):
+    while any(output_dir.glob(f"{candidate}.*")) or any(output_dir.glob(f"{candidate}_*")):
         candidate = f"{requested_stem}_{suffix}"
         suffix += 1
     return candidate
