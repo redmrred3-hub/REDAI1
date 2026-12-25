@@ -1353,8 +1353,17 @@ def execute_bpy_action(action: str, params: Dict[str, Any], confirmed: bool = Fa
         return {"ok": True, "filepath": str(fp), "engine": scene.render.engine, "size_bytes": fp.stat().st_size if fp.is_file() else 0}
 
     if action == "export_asset":
-        filepath = Path(str(params["filepath"]))
-        filepath.parent.mkdir(parents=True, exist_ok=True)
+        requested_filepath = Path(str(params["filepath"]))
+        requested_filepath.parent.mkdir(parents=True, exist_ok=True)
+        filepath = requested_filepath
+        suffix = 2
+        while (
+            filepath.exists()
+            or any(filepath.parent.glob(f"{filepath.stem}.*"))
+            or any(filepath.parent.glob(f"{filepath.stem}_*"))
+        ):
+            filepath = requested_filepath.with_name(f"{requested_filepath.stem}_{suffix}{requested_filepath.suffix}")
+            suffix += 1
         fmt = str(params.get("format", filepath.suffix.lstrip("."))).lower()
         if fmt == "fbx":
             bpy.ops.export_scene.fbx(
