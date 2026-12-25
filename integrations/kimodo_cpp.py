@@ -18,6 +18,7 @@ from typing import Any, Dict, List, Optional, Tuple
 import numpy as np
 
 from engines.animation.engine import AnimationClip, Skeleton
+from engines.animation.retargeting import BoneMapping
 
 _COMPONENTS = {
     5120: ("b", 1), 5121: ("B", 1), 5122: ("h", 2),
@@ -393,10 +394,62 @@ def retarget_kimodo_to_character(
     mappings = core.animation_retargeting.create_bone_mapping(
         source_skeleton, target_skeleton, preset="humanoid"
     )
+    # Kimodo's published rigs use names such as pelvis/left_hip/left_knee,
+    # while character editors commonly use hips/thigh_l/calf_l. Add a
+    # conservative semantic fallback without guessing across left/right sides.
+    if len(mappings) < 5:
+        aliases = {
+            "root": {"root", "armature", "skeleton"},
+            "hips": {"hips", "hip", "pelvis"},
+            "spine": {"spine", "spine1", "spine_01"},
+            "spine_01": {"spine1", "spine_01", "spine"},
+            "spine_02": {"spine2", "spine_02"},
+            "spine_03": {"spine3", "spine_03", "chest"},
+            "neck": {"neck", "neck1", "neck_01"},
+            "head": {"head"},
+            "clavicle_l": {"leftcollar", "leftclavicle", "claviclel", "shoulderl"},
+            "clavicle_r": {"rightcollar", "rightclavicle", "clavicler", "shoulderr"},
+            "upperarm_l": {"leftshoulder", "leftupperarm", "upperarml"},
+            "upperarm_r": {"rightshoulder", "rightupperarm", "upperarmr"},
+            "lowerarm_l": {"leftelbow", "leftlowerarm", "lowerarml"},
+            "lowerarm_r": {"rightelbow", "rightlowerarm", "lowerarmr"},
+            "hand_l": {"leftwrist", "lefthand", "handl"},
+            "hand_r": {"rightwrist", "righthand", "handr"},
+            "thigh_l": {"lefthip", "leftupperleg", "thighl"},
+            "thigh_r": {"righthip", "rightupperleg", "thighr"},
+            "calf_l": {"leftknee", "leftlowerleg", "calfl"},
+            "calf_r": {"rightknee", "rightlowerleg", "calfr"},
+            "foot_l": {"leftankle", "leftfoot", "footl"},
+            "foot_r": {"rightankle", "rightfoot", "footr"},
+            "toe_l": {"lefttoe", "lefttoes", "toel"},
+            "toe_r": {"righttoe", "righttoes", "toer"},
+        }
+        def compact(name):
+            value = "".join(ch for ch in str(name).lower() if ch.isalnum())
+            for prefix in ("mixamorig", "armature"):
+                if value.startswith(prefix):
+                    value = value[len(prefix):]
+            return value
+        source_by_name = {compact(b["name"]): b["name"] for b in source_skeleton.bones}
+        target_by_name = {compact(b["name"]): b["name"] for b in target_skeleton.bones}
+        mapped_source = {m.source_bone for m in mappings}
+        mapped_target = {m.target_bone for m in mappings}
+        for target_name in (b["name"] for b in target_skeleton.bones):
+            target_key = compact(target_name)
+            candidates = {target_key}
+            for canonical, values in aliases.items():
+                if target_key == compact(canonical) or target_key in {compact(v) for v in values}:
+                    candidates.add(compact(canonical))
+                    candidates.update(compact(v) for v in values)
+            source_match = next((source_by_name[k] for k in candidates if k in source_by_name), None)
+            if source_match and source_match not in mapped_source and target_name not in mapped_target:
+                mappings.append(BoneMapping(source_bone=source_match, target_bone=target_name))
+                mapped_source.add(source_match)
+                mapped_target.add(target_name)
     if len(mappings) < 5:
         raise ValueError(
             f"Only {len(mappings)} humanoid joints could be mapped automatically. "
-            "The source and target rigs need a compatible naming convention or an explicit mapping profile."
+            "This character's rig needs an explicit bone-mapping profile; no animation was registered."
         )
     registered_target = core.animation.register_skeleton(target_skeleton)
     core.animation.active_skeleton = registered_target
