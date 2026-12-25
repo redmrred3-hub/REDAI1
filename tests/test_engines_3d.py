@@ -397,3 +397,46 @@ def test_texture_bake_rejects_missing_blender_outputs_and_uses_cpu_fallback(isol
     cpu_apply.assert_called_once()
     assert result["engine"] == "RED_AI_CPU_PBR_Baker"
     assert result["glb_path"] == fallback["glb_path"]
+
+
+
+def test_hunyuan_paint_constructor_failure_still_clears_cuda_cache(isolated_core, tmp_path, monkeypatch):
+    import sys
+    import types
+
+    package = types.ModuleType("hy3dpaint")
+    package.__path__ = []
+    module = types.ModuleType("hy3dpaint.textureGenPipeline")
+
+    class FakeConfig:
+        def __init__(self, **kwargs):
+            pass
+
+    class BrokenPipeline:
+        def __init__(self, config):
+            raise RuntimeError("paint pipeline initialization failed")
+
+    module.Hunyuan3DPaintConfig = FakeConfig
+    module.Hunyuan3DPaintPipeline = BrokenPipeline
+    monkeypatch.setitem(sys.modules, "hy3dpaint", package)
+    monkeypatch.setitem(sys.modules, "hy3dpaint.textureGenPipeline", module)
+
+    repo = tmp_path / "hunyuan"
+    repo.mkdir()
+    monkeypatch.setattr(
+        isolated_core.config,
+        "dataset_paths",
+        lambda: {"hunyuan_repo": repo, "dataset_root": tmp_path},
+    )
+    with (
+        patch.object(isolated_core.models, "unload_all"),
+        patch.object(isolated_core.models, "clear_cuda_cache") as clear_cache,
+        pytest.raises(RuntimeError, match="paint pipeline initialization failed"),
+    ):
+        isolated_core.texture._run_hunyuan_paint(
+            tmp_path / "input.glb",
+            tmp_path / "reference.png",
+            tmp_path / "output.glb",
+        )
+
+    clear_cache.assert_called_once()

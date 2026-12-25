@@ -75,24 +75,24 @@ class MaterialTextureEngine:
             if str(p) not in sys.path:
                 sys.path.insert(0, str(p))
 
-        try:
-            from torchvision_fix import apply_fix
-
-            apply_fix()
-        except Exception:
-            pass
-
-        from hy3dpaint.textureGenPipeline import Hunyuan3DPaintConfig, Hunyuan3DPaintPipeline
-
-        conf = Hunyuan3DPaintConfig(max_num_view=6, resolution=512)
-        conf.multiview_pretrained_path = str(ds["dataset_root"])
-        conf.multiview_cfg_path = str(paint_root / "cfgs" / "hunyuan-paint-pbr.yaml")
-        conf.custom_pipeline = str(paint_root / "hunyuanpaintpbr")
-
         pipeline = None
         try:
-            # Include pipeline construction in the cleanup scope: CUDA modules may
-            # allocate memory before the first inference call.
+            # Keep imports, configuration and construction inside the cleanup
+            # scope: extension imports and constructors may allocate CUDA state.
+            try:
+                from torchvision_fix import apply_fix
+
+                apply_fix()
+            except Exception:
+                pass
+
+            from hy3dpaint.textureGenPipeline import Hunyuan3DPaintConfig, Hunyuan3DPaintPipeline
+
+            conf = Hunyuan3DPaintConfig(max_num_view=6, resolution=512)
+            conf.multiview_pretrained_path = str(ds["dataset_root"])
+            conf.multiview_cfg_path = str(paint_root / "cfgs" / "hunyuan-paint-pbr.yaml")
+            conf.custom_pipeline = str(paint_root / "hunyuanpaintpbr")
+
             pipeline = Hunyuan3DPaintPipeline(conf)
             out_obj = output_glb.with_suffix(".obj")
             pipeline(mesh_path=str(mesh_path), image_path=str(image_path), output_mesh_path=str(out_obj), save_glb=True)
