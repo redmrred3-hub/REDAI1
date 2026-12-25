@@ -36,6 +36,7 @@ ACTION_SPECS: Dict[str, Dict[str, Any]] = {
     "hardops_workflow": {"destructive": False, "description": "Hard Ops bevel finish, sharpen, weighted normals, mirror, array, solidify, clean, or apply."},
     "boxcutter_workflow": {"destructive": False, "description": "Boxcutter boolean box/circle/ngon/slice/inset cuts with optional array & bevel."},
     "create_pbr_material": {"destructive": False, "description": "Create a Principled BSDF material compatible with Blender 5.1."},
+    "apply_pbr_textures": {"destructive": False, "description": "Wire generated PBR image maps into a Principled BSDF material."},
     "assign_material": {"destructive": False, "description": "Assign an existing material to an object."},
     "unwrap_uvs": {"destructive": False, "description": "Unwrap mesh UVs using Smart UV Project, Cube Project, or Lightmap Pack."},
     "bake_textures": {"destructive": False, "description": "Bake Cycles AO, Normal, Roughness, Diffuse, or Combined PNG maps."},
@@ -183,6 +184,33 @@ def validate_blender_operation(
             if not math.isfinite(strength) or strength < 0:
                 raise ValidationError("Material emission strength must be finite and non-negative.", code="INVALID_PARAM")
             params["emission_strength"] = min(50.0, strength)
+
+    elif action == "apply_pbr_textures":
+        object_name = str(params.get("object_name", "")).strip()
+        maps = params.get("maps")
+        if not object_name:
+            raise ValidationError("apply_pbr_textures requires object_name.", code="MISSING_OBJECT")
+        if not isinstance(maps, dict) or not maps:
+            raise ValidationError("apply_pbr_textures requires a maps dictionary.", code="MISSING_TEXTURE_MAPS")
+        allowed_maps = {"albedo", "roughness", "metallic", "normal", "ao"}
+        unknown = set(maps) - allowed_maps
+        if unknown:
+            raise ValidationError(f"Unsupported PBR map(s): {', '.join(sorted(unknown))}.", code="INVALID_TEXTURE_MAP")
+        if "albedo" not in maps and "normal" not in maps and "roughness" not in maps and "metallic" not in maps:
+            raise ValidationError("At least one shader map (albedo, roughness, metallic, normal) is required.", code="MISSING_TEXTURE_MAPS")
+        clean_maps = {}
+        for map_name, raw_path in maps.items():
+            path = Path(str(raw_path)).resolve()
+            if path.suffix.lower() != ".png" or not path.is_file():
+                raise ValidationError(f"PBR {map_name} map must be an existing PNG file.", code="INVALID_TEXTURE_PATH")
+            if allowed_roots:
+                roots = [Path(root).resolve() for root in allowed_roots]
+                if not any(_is_within(path, root) for root in roots):
+                    raise SecurityError(f"PBR texture outside allowed roots: {path}", code="PATH_TRAVERSAL_BLOCKED")
+            clean_maps[map_name] = str(path)
+        params["object_name"] = object_name
+        params["maps"] = clean_maps
+        params["material_name"] = str(params.get("material_name", "")).strip()
 
     elif action == "unwrap_uvs":
         mode = str(params.get("mode", "smart_project")).lower()
