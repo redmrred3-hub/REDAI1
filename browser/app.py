@@ -7,6 +7,7 @@ import inspect
 import json
 from pathlib import Path
 import sys
+import zipfile
 from typing import Any, Dict, List, Optional
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -223,6 +224,24 @@ def _library_table_and_choices(core, query: str = "", project: Optional[str] = N
     return rows, choices
 
 
+def _make_asset_download_bundle(asset_path: str | Path) -> str:
+    """Bundle a generated mesh and its same-stem texture/material sidecars into one download."""
+    asset = Path(asset_path).resolve()
+    if not asset.is_file():
+        return str(asset)
+    bundle = asset.with_name(f"{asset.stem}_asset_bundle.zip")
+    candidates = [asset]
+    for candidate in asset.parent.iterdir():
+        if candidate.is_file() and candidate != bundle and (
+            candidate.stem == asset.stem or candidate.stem.startswith(asset.stem + "_")
+        ):
+            if candidate not in candidates:
+                candidates.append(candidate)
+    with zipfile.ZipFile(bundle, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=4) as archive:
+        for candidate in sorted(candidates):
+            archive.write(candidate, arcname=candidate.name)
+    return str(bundle)
+
 def build_gradio_interface():
     core = get_core()
 
@@ -338,7 +357,7 @@ def build_gradio_interface():
                 ],
                 note=res.get("enhanced_prompt") or res.get("message", ""),
             )
-            return res["glb_path"], ref_img, res["glb_path"], card, json.dumps(res, indent=2), _render_topbar_html(core)
+            return res["glb_path"], ref_img, _make_asset_download_bundle(res["glb_path"]), card, json.dumps(res, indent=2), _render_topbar_html(core)
         except Exception as exc:
             # Normalize both domain errors and unexpected runtime/dependency failures
             # into a useful Studio message instead of leaking an unformatted traceback.
@@ -369,7 +388,7 @@ def build_gradio_interface():
                 ],
                 note=res.get("message", ""),
             )
-            return res["glb_path"], res["glb_path"], card, json.dumps(res, indent=2), _render_topbar_html(core)
+            return res["glb_path"], _make_asset_download_bundle(res["glb_path"]), card, json.dumps(res, indent=2), _render_topbar_html(core)
         except Exception as exc:
             raise gr.Error(f"{type(exc).__name__}: {exc}")
 
