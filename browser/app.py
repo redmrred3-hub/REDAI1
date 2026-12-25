@@ -369,7 +369,7 @@ def build_gradio_interface():
                 "Text-to-3D Result",
                 [
                     ("Pipeline", res.get("pipeline", "text_to_3d")),
-                    ("Mode", "Neural SD-Turbo -> Hunyuan3D" if res.get("neural_generation") else f"Parametric {res.get('archetype', 'fallback')}"),
+                    ("Mode", f"Neural {res.get('text_to_image_model') or 'T2I'} -> Hunyuan3D" if res.get("neural_generation") else f"Parametric {res.get('archetype', 'fallback')}"),
                     ("Verts / Faces", f"{geo.get('vertices', '-')} / {geo.get('faces', '-')}"),
                     ("Duration", f"{res.get('duration_sec', '-')}s"),
                 ],
