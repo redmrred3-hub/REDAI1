@@ -110,43 +110,43 @@ class ModelLibraryManager:
         asset_dir = self.assets_root / safe_project / asset_id
         asset_dir.mkdir(parents=True, exist_ok=True)
 
-        stored_mesh = src_mesh
-        if copy_into_library:
-            stored_mesh = asset_dir / f"{safe_name}{src_mesh.suffix.lower()}"
-            if src_mesh != stored_mesh:
-                shutil.copy2(src_mesh, stored_mesh)
-
-        stored_input = None
-        if input_path and Path(input_path).is_file():
-            inp = Path(input_path).resolve()
-            if copy_into_library:
-                stored_input_p = asset_dir / f"input{inp.suffix.lower()}"
-                shutil.copy2(inp, stored_input_p)
-                stored_input = str(stored_input_p)
-            else:
-                stored_input = str(inp)
-
-        created_at = datetime.now(timezone.utc).isoformat()
-        meta = dict(metadata or {})
-        meta["sha256"] = self.core.files.sha256(stored_mesh)
-        meta["size_bytes"] = stored_mesh.stat().st_size
-        meta["original_mesh_path"] = str(src_mesh)
-
-        record = {
-            "asset_id": asset_id,
-            "name": safe_name,
-            "project": safe_project,
-            "source_type": source_type,
-            "prompt": prompt or "",
-            "mesh_path": str(stored_mesh),
-            "input_path": stored_input,
-            "preview_path": stored_input,
-            "tags": tags or [source_type, safe_project],
-            "metadata": meta,
-            "created_at": created_at,
-        }
-
         try:
+            stored_mesh = src_mesh
+            if copy_into_library:
+                stored_mesh = asset_dir / f"{safe_name}{src_mesh.suffix.lower()}"
+                if src_mesh != stored_mesh:
+                    shutil.copy2(src_mesh, stored_mesh)
+
+            stored_input = None
+            if input_path and Path(input_path).is_file():
+                inp = Path(input_path).resolve()
+                if copy_into_library:
+                    stored_input_p = asset_dir / f"input{inp.suffix.lower()}"
+                    shutil.copy2(inp, stored_input_p)
+                    stored_input = str(stored_input_p)
+                else:
+                    stored_input = str(inp)
+
+            created_at = datetime.now(timezone.utc).isoformat()
+            meta = dict(metadata or {})
+            meta["sha256"] = self.core.files.sha256(stored_mesh)
+            meta["size_bytes"] = stored_mesh.stat().st_size
+            meta["original_mesh_path"] = str(src_mesh)
+
+            record = {
+                "asset_id": asset_id,
+                "name": safe_name,
+                "project": safe_project,
+                "source_type": source_type,
+                "prompt": prompt or "",
+                "mesh_path": str(stored_mesh),
+                "input_path": stored_input,
+                "preview_path": stored_input,
+                "tags": tags or [source_type, safe_project],
+                "metadata": meta,
+                "created_at": created_at,
+            }
+
             (asset_dir / "metadata.json").write_text(json.dumps(record, indent=2), encoding="utf-8")
 
             with self._lock, self._connect() as conn:
@@ -170,7 +170,7 @@ class ModelLibraryManager:
                     ),
                 )
         except Exception:
-            # Do not leave an unindexed partial asset directory if persistence fails.
+            # Roll back every file copied for this new asset if persistence fails.
             if asset_dir.is_dir():
                 shutil.rmtree(asset_dir, ignore_errors=True)
             raise
