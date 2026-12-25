@@ -61,6 +61,20 @@ def _copy_gltf_dependencies(source_file: Path, destination_dir: Path, resources:
     return warnings
 
 
+def _reserve_export_directory(parent: Path, requested_name: str) -> Path:
+    """Atomically reserve a unique export folder without overwriting an earlier bundle."""
+    parent.mkdir(parents=True, exist_ok=True)
+    suffix = 1
+    while True:
+        name = requested_name if suffix == 1 else f"{requested_name}_{suffix}"
+        candidate = parent / name
+        try:
+            candidate.mkdir(exist_ok=False)
+            return candidate
+        except FileExistsError:
+            suffix += 1
+
+
 class UnrealExporter:
     """Validates scale, naming, UVs, materials, and exports structured UE 5.8 asset bundles."""
 
@@ -105,12 +119,15 @@ class UnrealExporter:
             mesh = geom.generate_uvs(mesh)
             stats = geom.inspect(mesh)
 
-        ue_name = self.normalize_asset_name(asset_name or src.stem, "static_mesh")
-        export_root = self.core.config.path("exports_dir") / "Unreal" / ue_name
+        requested_ue_name = self.normalize_asset_name(asset_name or src.stem, "static_mesh")
+        unreal_root = self.core.config.path("exports_dir") / "Unreal"
+        export_root = _reserve_export_directory(unreal_root, requested_ue_name)
+        # The reserved folder name is authoritative for every file and report in this bundle.
+        ue_name = export_root.name
         meshes_dir = export_root / "Meshes"
         materials_dir = export_root / "Materials"
-        meshes_dir.mkdir(parents=True, exist_ok=True)
-        materials_dir.mkdir(parents=True, exist_ok=True)
+        meshes_dir.mkdir(parents=True, exist_ok=False)
+        materials_dir.mkdir(parents=True, exist_ok=False)
 
         warnings: List[str] = list(stats.get("warnings", []))
         extents = stats["extents_m"]
