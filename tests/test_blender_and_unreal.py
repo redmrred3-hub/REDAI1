@@ -898,3 +898,23 @@ def test_blender_pbr_material_presets_and_parameter_bounds(tmp_path: Path):
         validate_blender_operation({"action": "create_pbr_material", "params": {"emission_color": [0, 0, float("nan"), 1]}})
     with pytest.raises(ValidationError):
         validate_blender_operation({"action": "create_pbr_material", "params": {"roughness": float("inf")}})
+
+
+def test_natural_language_material_presets_reach_blender_bridge(isolated_core):
+    from blender.operations.nlu import ParameterResolver
+
+    expected = {
+        "dark walnut": "wood",
+        "brushed steel": "metal",
+        "matte plastic": "plastic",
+        "ceramic": "ceramic",
+        "glass": "glass",
+        "rubber": "rubber",
+        "cyber neon metal": "emissive",
+    }
+    for prompt, preset in expected.items():
+        spec = ParameterResolver.resolve_material(prompt)
+        assert spec is not None, prompt
+        assert spec["preset"] == preset, (prompt, spec)
+        operation = validate_blender_operation({"action": "create_pbr_material", "params": spec})
+        assert operation["params"]["preset"] == preset
