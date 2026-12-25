@@ -35,6 +35,28 @@ def test_image_to_3d_input_validation(isolated_core, tmp_path: Path):
         isolated_core.image_to_3d.generate(bad_ext)
 
 
+def test_hunyuan_rejects_corrupt_and_oversized_images_before_model_load(isolated_core, tmp_path: Path):
+    from engines.image_to_3d.hunyuan_adapter import _load_validated_input_image
+
+    corrupt = tmp_path / "corrupt.png"
+    corrupt.write_bytes(b"not a real image")
+    with pytest.raises(GenerationError) as corrupt_error:
+        _load_validated_input_image(corrupt)
+    assert corrupt_error.value.code == "INVALID_IMAGE_CONTENT"
+
+    tiny = tmp_path / "tiny.png"
+    Image.new("RGB", (8, 8), (10, 20, 30)).save(tiny)
+    with pytest.raises(GenerationError) as dimensions_error:
+        _load_validated_input_image(tiny)
+    assert dimensions_error.value.code == "IMAGE_DIMENSIONS_EXCEEDED"
+
+    # Invalid files are rejected before a heavyweight Hunyuan checkpoint is acquired.
+    with patch.object(isolated_core.models, "acquire") as acquire:
+        with pytest.raises(GenerationError):
+            isolated_core.image_to_3d.generate(corrupt)
+        acquire.assert_not_called()
+
+
 def test_hunyuan_nested_package_import_layout(isolated_core, tmp_path: Path, monkeypatch):
     import sys
 
