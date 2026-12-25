@@ -61,6 +61,19 @@ These changes are implementation commits only. Per the current build phase, no n
 
 The passing suites include Hunyuan Paint constructor-failure cleanup, missing Blender bake-output fallback, fail-closed glTF metadata inspection, percent-encoded URI dependency copying, path-traversal rejection, and Kaggle GPU launcher cleanup. All 10 jobs passed. This is CPU/mock verification, not live GPU or application testing.
 
+## Character Studio and Kimodo motion integration
+
+- Added the Character & Motion Studio tab to the classic Gradio interface.
+- Humanoit adapter: checks Node.js 22.12+, an existing checkout, installed npm dependencies and completed local setup; can explicitly launch the editor; validates imported GLB 2.0 metadata and registers rigged character exports in the Model Library.
+- kimodo.cpp adapter: checks an existing Go demo checkout and the presence of motion GGUF + tokenizer GGUF files; can explicitly launch the upstream Go demo; it does not download weights or generate motion automatically.
+- Kimodo GLB importer: reads GLB binary/accessor data with bounds checks, validates skeleton nodes and supported LINEAR/STEP channels, samples local translations and quaternions, and creates RED AI Skeleton/AnimationClip records.
+- Retargeting: extracts the first skin hierarchy from a Humanoit GLB, builds the existing humanoid mapping, requires at least five mapped joints, and registers retargeted clips in the RED AI animation engine.
+- Limitation: Kimodo's GLB contains skeleton motion without the character mesh. The registered retargeted clip still requires the explicit Blender baking/export stage to produce a final skinned animated GLB/FBX. Skeleton naming may require a future explicit mapping profile.
+- Setup remains user-controlled. RED AI does not clone either repository, run publisher setup, download character packs/model weights, or automatically generate a character or animation.
+- Remote Kaggle localhost ports are not reachable from the user's desktop without a separate forwarding/exposure mechanism; RED AI does not create public tunnels.
+
+These are implementation commits only. No tests, CI, character generation, Kimodo motion inference, Blender runtime, or Unreal Editor import were run during this build pass.
+
 ## Remaining runtime verification gates
 
 These checks have **not** been executed by this GitHub build:
