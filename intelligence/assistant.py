@@ -126,7 +126,7 @@ class RedAIAssistant:
         if g.get("warnings"):
             lines.append(f"- **Advisory Warnings:** {'; '.join(g['warnings'])}")
         if report.get("mesh_readiness"):
-            lines.append(f"- **Mesh Readiness:** {report['mesh_readiness']}"
+            lines.append(f"- **Mesh Readiness:** {report['mesh_readiness']}")
         return "\n".join(lines)
 
     def _build_advisory_reply(self, prompt: str, plan: Dict[str, Any], active_mesh: Optional[str]) -> str:
