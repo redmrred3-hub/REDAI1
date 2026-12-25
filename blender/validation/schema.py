@@ -157,18 +157,27 @@ def validate_blender_operation(
             params["ratio"] = r
 
     elif action == "create_pbr_material":
-        if "roughness" in params:
-            r = float(params["roughness"])
-            if not (0.0 <= r <= 1.0):
-                raise ValidationError("Material roughness must be between 0.0 and 1.0.", code="INVALID_PARAM")
-            params["roughness"] = r
-        if "metallic" in params:
-            m = float(params["metallic"])
-            if not (0.0 <= m <= 1.0):
-                raise ValidationError("Material metallic must be between 0.0 and 1.0.", code="INVALID_PARAM")
-            params["metallic"] = m
+        presets = {"custom", "metal", "plastic", "rubber", "wood", "ceramic", "glass", "emissive"}
+        preset = str(params.get("preset", "custom")).lower()
+        if preset not in presets:
+            raise ValidationError(f"Unsupported PBR material preset '{preset}'.", code="INVALID_MATERIAL_PRESET")
+        params["preset"] = preset
+        if "base_color" in params:
+            color = [float(v) for v in params["base_color"]]
+            if len(color) != 4 or any(not math.isfinite(v) or not (0.0 <= v <= 1.0) for v in color):
+                raise ValidationError("Material base_color must contain four RGBA values in [0, 1].", code="INVALID_PARAM")
+            params["base_color"] = color
+        for key in ("roughness", "metallic", "specular"):
+            if key in params:
+                value = float(params[key])
+                if not math.isfinite(value) or not (0.0 <= value <= 1.0):
+                    raise ValidationError(f"Material {key} must be between 0.0 and 1.0.", code="INVALID_PARAM")
+                params[key] = value
         if "emission_strength" in params:
-            params["emission_strength"] = max(0.0, min(50.0, float(params["emission_strength"])))
+            strength = float(params["emission_strength"])
+            if not math.isfinite(strength) or strength < 0:
+                raise ValidationError("Material emission strength must be finite and non-negative.", code="INVALID_PARAM")
+            params["emission_strength"] = min(50.0, strength)
 
     elif action == "unwrap_uvs":
         mode = str(params.get("mode", "smart_project")).lower()
