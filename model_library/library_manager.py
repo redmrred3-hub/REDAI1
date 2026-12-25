@@ -146,28 +146,34 @@ class ModelLibraryManager:
             "created_at": created_at,
         }
 
-        (asset_dir / "metadata.json").write_text(json.dumps(record, indent=2), encoding="utf-8")
+        try:
+            (asset_dir / "metadata.json").write_text(json.dumps(record, indent=2), encoding="utf-8")
 
-        with self._lock, self._connect() as conn:
-            conn.execute(
-                """
-                INSERT INTO assets (asset_id, name, project, source_type, prompt, mesh_path, input_path, preview_path, tags, metadata_json, created_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """,
-                (
-                    asset_id,
-                    safe_name,
-                    safe_project,
-                    source_type,
-                    prompt or "",
-                    str(stored_mesh),
-                    stored_input,
-                    stored_input,
-                    json.dumps(record["tags"]),
-                    json.dumps(meta),
-                    created_at,
-                ),
-            )
+            with self._lock, self._connect() as conn:
+                conn.execute(
+                    """
+                    INSERT INTO assets (asset_id, name, project, source_type, prompt, mesh_path, input_path, preview_path, tags, metadata_json, created_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        asset_id,
+                        safe_name,
+                        safe_project,
+                        source_type,
+                        prompt or "",
+                        str(stored_mesh),
+                        stored_input,
+                        stored_input,
+                        json.dumps(record["tags"]),
+                        json.dumps(meta),
+                        created_at,
+                    ),
+                )
+        except Exception:
+            # Do not leave an unindexed partial asset directory if persistence fails.
+            if asset_dir.is_dir():
+                shutil.rmtree(asset_dir, ignore_errors=True)
+            raise
         return record
 
     def record_export(self, asset_id: str, target: str, fmt: str, export_path: Path | str) -> Dict[str, Any]:
