@@ -16,6 +16,7 @@ def test_live_application_launchers_are_valid_python():
     launchers = (
         ROOT / "scripts" / "blender_live_smoke_test.py",
         ROOT / "scripts" / "unreal_live_import_smoke.py",
+        ROOT / "scripts" / "kaggle_text_to_3d_smoke_test.py",
     )
     for path in launchers:
         source = path.read_text(encoding="utf-8")
@@ -38,7 +39,9 @@ def test_kaggle_gpu_notebook_is_valid_and_non_destructive():
         if cell["cell_type"] == "code"
     )
     assert "torch.cuda.is_available()" in source
-    assert "kaggle_shape_smoke_test.py" in source
+    assert "kaggle_text_to_3d_smoke_test.py" in source
+    assert "allow_procedural_fallback=False" in source
+    assert "text_to_image_to_3d" in source
     assert "git reset --hard" not in source
     assert "git clean -fd" not in source
     assert "pip install" not in source
