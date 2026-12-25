@@ -27,6 +27,7 @@ class ModelLibraryManager:
     def _connect(self) -> sqlite3.Connection:
         conn = sqlite3.connect(str(self.db_path), check_same_thread=False)
         conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA foreign_keys = ON")
         return conn
 
     def _init_db(self) -> None:
@@ -64,6 +65,25 @@ class ModelLibraryManager:
         for sub in ("inputs", "outputs", "exports"):
             (proj_dir / sub).mkdir(parents=True, exist_ok=True)
         return proj_dir
+
+    def list_projects(self) -> List[Dict[str, Any]]:
+        """Return project folders and their catalogued asset counts."""
+        with self._lock, self._connect() as conn:
+            rows = conn.execute(
+                "SELECT project, COUNT(*) AS asset_count, MAX(created_at) AS last_asset_at "
+                "FROM assets GROUP BY project ORDER BY project COLLATE NOCASE"
+            ).fetchall()
+        counts = {str(row["project"]): row for row in rows}
+        projects = []
+        for folder in sorted((p for p in self.assets_root.iterdir() if p.is_dir()), key=lambda p: p.name.casefold()):
+            row = counts.get(folder.name)
+            projects.append({
+                "name": folder.name,
+                "path": str(folder),
+                "asset_count": int(row["asset_count"]) if row else 0,
+                "last_asset_at": row["last_asset_at"] if row else None,
+            })
+        return projects
 
     def register_asset(
         self,
@@ -184,7 +204,13 @@ class ModelLibraryManager:
             sql += " AND source_type = ?"
             args.append(source_type)
         sql += " ORDER BY created_at DESC LIMIT ?"
-        args.append(int(limit))
+        try:
+            safe_limit = int(limit)
+        except (TypeError, ValueError, OverflowError) as exc:
+            raise ValueError("Asset listing limit must be an integer from 1 to 500.") from exc
+        if isinstance(limit, bool) or not 1 <= safe_limit <= 500:
+            raise ValueError("Asset listing limit must be an integer from 1 to 500.")
+        args.append(safe_limit)
 
         with self._lock, self._connect() as conn:
             rows = conn.execute(sql, args).fetchall()
@@ -210,8 +236,11 @@ class ModelLibraryManager:
         with self._lock, self._connect() as conn:
             conn.execute("DELETE FROM export_history WHERE asset_id = ?", (asset_id,))
             conn.execute("DELETE FROM assets WHERE asset_id = ?", (asset_id,))
-        asset_dir = self.assets_root / item["project"] / asset_id
-        if asset_dir.is_dir():
+        asset_dir = (self.assets_root / item["project"] / asset_id).resolve()
+        assets_root = self.assets_root.resolve()
+        # Catalog metadata must never be able to turn an asset deletion into
+        # removal of an arbitrary path outside the managed library.
+        if asset_dir != assets_root and asset_dir.is_relative_to(assets_root) and asset_dir.is_dir():
             shutil.rmtree(asset_dir, ignore_errors=True)
         return True
 
