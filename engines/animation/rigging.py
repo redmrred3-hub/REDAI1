@@ -332,16 +332,26 @@ class RiggingEngine:
         chain. Full custom CPU skeleton definitions remain in the rig bundle and
         are not falsely represented as being imported into Blender.
         """
-        requested_preset = skeleton.name.removesuffix("_rig").lower()
-        blender_preset = "biped_simple" if requested_preset == "biped_simple" else "spine_chain"
+        bone_definitions = []
+        for bone in skeleton.bones:
+            head = np.asarray(bone.get("bind_pos", bone.get("pos", [0, 0, 0])), dtype=float)
+            tail = np.asarray(bone.get("tail", [0, 0, 0]), dtype=float)
+            if np.linalg.norm(tail - head) < 1e-5:
+                tail = head + np.array([0.0, 0.0, 0.05], dtype=float)
+            bone_definitions.append({
+                "name": str(bone["name"]),
+                "parent": bone.get("parent"),
+                "head": head.tolist(),
+                "tail": tail.tolist(),
+            })
         operations = [
             {"action": "import_asset", "params": {"filepath": str(mesh_path)}},
             {
                 "action": "create_armature",
                 "params": {
                     "name": str(armature_name),
-                    "preset": blender_preset,
-                    "bones_count": max(2, min(16, len(skeleton.bones))),
+                    "preset": "custom",
+                    "bone_definitions": bone_definitions,
                     "bind_weights": "AUTOMATIC",
                 },
             },
