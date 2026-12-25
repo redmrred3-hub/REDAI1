@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import contextlib
 import logging
+import math
 from pathlib import Path
 import sys
 import time
@@ -258,8 +259,16 @@ class HunyuanImageTo3DEngine:
         # FlashVDM remains disabled until it is tested against this exact local checkpoint.
 
         free_vram = float(avail.get("free_vram_gb", 0.0))
-        offload_threshold = float(self.core.config.get("gpu.enable_cpu_offload_below_vram_gb", 16.0))
-        low_vram = bool(self.core.config.get("gpu.low_vram_mode", True))
+        offload_threshold_value = self.core.config.get("gpu.enable_cpu_offload_below_vram_gb", 16.0)
+        try:
+            offload_threshold = float(offload_threshold_value)
+        except (TypeError, ValueError, OverflowError) as exc:
+            raise ValueError("gpu.enable_cpu_offload_below_vram_gb must be a finite positive number.") from exc
+        if not math.isfinite(offload_threshold) or offload_threshold <= 0:
+            raise ValueError("gpu.enable_cpu_offload_below_vram_gb must be a finite positive number.")
+        low_vram = self.core.config.get("gpu.low_vram_mode", True)
+        if not isinstance(low_vram, bool):
+            raise ValueError("gpu.low_vram_mode must be true or false.")
         if (low_vram or free_vram < offload_threshold) and hasattr(pipeline, "enable_model_cpu_offload"):
             try:
                 pipeline.enable_model_cpu_offload()
@@ -426,10 +435,18 @@ class HunyuanImageTo3DEngine:
             self.core.tasks.update_progress(task_id, 30.0, "loading_hunyuan3d")
 
         t0 = time.perf_counter()
-        with self.core.models.lease(self.MODEL_NAME, require_cuda=True) as pipeline:
+        low_vram = self.core.config.get("gpu.low_vram_mode", True)
+        unload_after = self.core.config.get(
+            "gpu.unload_to_cpu_after_inference",
+            self.core.config.get("image_to_3d.unload_to_cpu_after_inference", True),
+        )
+        if not isinstance(low_vram, bool) or not isinstance(unload_after, bool):
+            raise GenerationError(
+                "gpu.low_vram_mode and gpu.unload_to_cpu_after_inference must be true or false.",
+                code="INVALID_GENERATION_CONFIGURATION",
+            )
 
-            low_vram = bool(self.core.config.get("gpu.low_vram_mode", True))
-            unload_after = bool(self.core.config.get("gpu.unload_to_cpu_after_inference", True))
+        with self.core.models.lease(self.MODEL_NAME, require_cuda=True) as pipeline:
 
             def _infer(steps: int, guidance: float, octree_resolution: int, num_chunks: int):
                 import torch
