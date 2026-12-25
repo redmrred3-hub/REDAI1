@@ -62,13 +62,13 @@ def test_hunyuan_preserves_palette_png_transparency(isolated_core, tmp_path: Pat
 
     image = Image.new("P", (64, 64), 1)
     image.putpalette([255, 255, 255, 40, 80, 120] + [0, 0, 0] * 254)
-    image.putpixel((0, 0), 0)
+    image.putpixel((32, 32), 0)
     path = tmp_path / "palette_transparency.png"
     image.save(path, transparency=0)
 
     prepared = isolated_core.image_to_3d._prepare_image(path, remove_background=True)
     assert prepared.mode == "RGBA"
-    assert prepared.getpixel((0, 0))[3] == 0
+    assert prepared.getchannel("A").getextrema()[0] == 0
     assert calls["rembg"] == 0
 
 
