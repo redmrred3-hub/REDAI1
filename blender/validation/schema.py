@@ -1,6 +1,7 @@
 """Stage 8/9: Allowlist validation, parameter checks, and safety gates for Blender 5.1."""
 from __future__ import annotations
 
+import math
 from pathlib import Path
 from typing import Any, Dict, Iterable, Set
 

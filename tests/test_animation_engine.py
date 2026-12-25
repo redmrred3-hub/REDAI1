@@ -227,3 +227,23 @@ def test_non_looping_animation_holds_final_frame(isolated_core):
     pose = engine.update(1.2)
     assert np.allclose(pose["positions"][0], [2.0, 0.0, 0.0])
     assert engine.playback_state["playing"] is False
+
+
+def test_animation_clip_builds_bridge_operation(isolated_core):
+    from engines.animation.baking import AnimationBaking
+
+    clip = AnimationClip(
+        name="walk_cycle",
+        duration=1.0,
+        fps=24,
+        tracks={"root": np.asarray([
+            [0, 0, 0, 0, 0, 0, 1],
+            [0.1, 0, 0, 0, 0, 0, 1],
+        ], dtype=np.float32)},
+        skeleton_hierarchy=[],
+    )
+    operation = AnimationBaking(isolated_core).to_blender_operation(clip, "RED_AI_Armature")
+    validated = validate_blender_operation(operation)
+    assert validated["action"] == "apply_animation_clip"
+    assert validated["params"]["target"] == "RED_AI_Armature"
+    assert validated["params"]["fps"] == 24
