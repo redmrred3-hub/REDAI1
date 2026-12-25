@@ -716,6 +716,25 @@ def test_apply_animation_clip_schema_validation():
             "params": {"target": "Armature", "tracks": {"root": [[0, 0, 0, 0, 0, 0, 0]]}},
         })
 
+    with pytest.raises(ValidationError) as length_error:
+        validate_blender_operation({
+            "action": "apply_animation_clip",
+            "params": {"target": "Armature", "tracks": {
+                "root": [[0, 0, 0, 0, 0, 0, 1], [1, 0, 0, 0, 0, 0, 1]],
+                "spine": [[0, 0, 0, 0, 0, 0, 1]],
+            }},
+        })
+    assert length_error.value.code == "ANIMATION_TRACK_LENGTH_MISMATCH"
+
+    with pytest.raises(ValidationError) as interpolation_error:
+        validate_blender_operation({
+            "action": "apply_animation_clip",
+            "params": {"target": "Armature", "interpolation": "MAGIC", "tracks": {
+                "root": [[0, 0, 0, 0, 0, 0, 1]],
+            }},
+        })
+    assert interpolation_error.value.code == "INVALID_ANIMATION_INTERPOLATION"
+
     # Whitespace-normalized names must not silently overwrite one another.
     with pytest.raises(ValidationError) as exc_info:
         validate_blender_operation({
