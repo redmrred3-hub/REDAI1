@@ -37,6 +37,12 @@ GitHub Actions run **51724202052** completed successfully on Python 3.11.
 
 The passing regressions cover Hunyuan Paint cleanup after constructor failure, missing Blender bake-output fallback, fail-closed glTF metadata inspection, percent-encoded glTF URI dependency copying, traversal rejection, and Kaggle GPU launcher cleanup. All 10 GitHub Actions jobs passed. These are CPU tests and mocks; they do not prove real Hunyuan inference, live Blender execution, or Unreal Editor import.
 
+## Latest build changes (not runtime-verified)
+
+The current `main` branch additionally contains exclusive GPU model lifecycle leases, model-aware T2I fallback settings, stricter Hunyuan parameter/config validation, CPU-first Hunyuan checkpoint loading, durable active-config persistence, dataset subpath traversal checks, and failure-safe Model Library registration. Studio now displays the actual T2I model used.
+
+No new tests or live runtime checks were run for these latest commits. The earlier CPU regression result below applies to the commit tested by that historical GitHub Actions run, not automatically to every subsequent change.
+
 ## 3. Hunyuan3D-2.1 GPU verification — NOT YET RUN
 
 - The adapter uses the upstream `Hunyuan3DDiTFlowMatchingPipeline.from_pretrained` API and the mounted local dataset. It does not download duplicate model weights.
