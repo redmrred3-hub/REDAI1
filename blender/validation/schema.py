@@ -225,7 +225,35 @@ def validate_blender_operation(
 
     elif action == "create_armature":
         preset = str(params.get("preset", "spine_chain")).lower()
-        if preset not in ALLOWED_RIG_PRESETS:
+        custom_bones = params.get("bone_definitions")
+        if custom_bones is not None:
+            if not isinstance(custom_bones, list) or not (1 <= len(custom_bones) <= 128):
+                raise ValidationError("Custom rigs require 1..128 bone definitions.", code="INVALID_RIG_BONES")
+            seen = set()
+            clean_bones = []
+            for bone in custom_bones:
+                if not isinstance(bone, dict):
+                    raise ValidationError("Each custom bone must be an object.", code="INVALID_RIG_BONE")
+                name = str(bone.get("name", "")).strip()
+                parent = bone.get("parent")
+                head = [float(v) for v in bone.get("head", bone.get("pos", []))]
+                tail = [float(v) for v in bone.get("tail", [])]
+                if not name or len(name) > 64 or name in seen:
+                    raise ValidationError("Custom bone names must be unique, non-empty, and at most 64 characters.", code="INVALID_RIG_BONE_NAME")
+                if len(head) != 3 or len(tail) != 3 or any(not (-10000.0 <= v <= 10000.0) for v in head + tail):
+                    raise ValidationError(f"Custom bone '{name}' needs bounded 3D head and tail coordinates.", code="INVALID_RIG_BONE_COORDS")
+                if sum((head[i] - tail[i]) ** 2 for i in range(3)) < 1e-10:
+                    raise ValidationError(f"Custom bone '{name}' has zero length.", code="INVALID_RIG_BONE_LENGTH")
+                seen.add(name)
+                clean_bones.append({"name": name, "parent": str(parent) if parent else None, "head": head, "tail": tail})
+            names = {b["name"] for b in clean_bones}
+            if any(b["parent"] and b["parent"] not in names for b in clean_bones):
+                raise ValidationError("Every custom bone parent must reference another defined bone.", code="INVALID_RIG_PARENT")
+            if any(b["parent"] == b["name"] for b in clean_bones):
+                raise ValidationError("A custom bone cannot parent itself.", code="INVALID_RIG_PARENT")
+            params["bone_definitions"] = clean_bones
+            preset = "custom"
+        elif preset not in ALLOWED_RIG_PRESETS:
             raise ValidationError(f"Unsupported rig preset '{preset}'.", code="INVALID_RIG_PRESET")
         params["preset"] = preset
         params["bones_count"] = max(1, min(16, int(params.get("bones_count", 3))))
