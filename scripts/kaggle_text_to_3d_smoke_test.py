@@ -52,7 +52,7 @@ def main():
         print("BLOCKER: missing required Hunyuan files:\n" + "\n".join(missing))
         print(json.dumps(report, indent=2))
         return 5
-    overrides = {"generation": {"text_to_image": {"model_id": args.text_image_model}}} if args.text_image_model else {}
+    overrides = {"image_to_3d": {"default_num_chunks": args.num_chunks}}\n    if args.text_image_model:\n        overrides.setdefault("generation", {}).setdefault("text_to_image", {})["model_id"] = args.text_image_model
     core = None
     try:
         print("RED AI NEURAL TEXT-TO-3D PREFLIGHT\n" + json.dumps(report, indent=2))
