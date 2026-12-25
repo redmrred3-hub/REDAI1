@@ -1304,12 +1304,15 @@ def execute_bpy_action(action: str, params: Dict[str, Any], confirmed: bool = Fa
             _ensure_object_mode(bpy)
             _select_only(bpy, arm)
             with _view3d_override(bpy):
+                bpy.ops.object.mode_set(mode="POSE")
+                bpy.ops.pose.select_all(action="SELECT")
                 bpy.ops.nla.bake(
                     frame_start=frame_start, frame_end=frame_end,
                     only_selected=True, visual_keying=True,
                     clear_constraints=False, use_current_action=True,
                     bake_types={"POSE"},
                 )
+                bpy.ops.object.mode_set(mode="OBJECT")
             bpy.context.view_layer.update()
             scene.frame_set(frame_start)
             export_set = [arm] + meshes
@@ -1361,6 +1364,7 @@ def execute_bpy_action(action: str, params: Dict[str, Any], confirmed: bool = Fa
                 bpy.data.actions.remove(created_action)
             return {"ok": False, "error": f"Character animation bake/export failed; previous action and scene timing were restored: {type(exc).__name__}: {exc}"}
         finally:
+            _ensure_object_mode(bpy)
             bpy.ops.object.select_all(action="DESELECT")
             for item in previous_selected:
                 if item.name in bpy.data.objects:
