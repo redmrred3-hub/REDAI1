@@ -43,6 +43,35 @@ def test_text_to_3d_output_names_do_not_overwrite_existing_assets(tmp_path: Path
     assert _unique_output_stem(tmp_path, "RED_AI_spaceship_42") == "RED_AI_spaceship_42_2"
 
 
+def test_hunyuan_preserves_palette_png_transparency(isolated_core, tmp_path: Path, monkeypatch):
+    import sys
+    import types
+
+    calls = {"rembg": 0}
+
+    class UnexpectedBackgroundRemover:
+        def __init__(self):
+            calls["rembg"] += 1
+
+        def __call__(self, image):
+            return image.convert("RGBA")
+
+    fake_rembg = types.ModuleType("hy3dshape.rembg")
+    fake_rembg.BackgroundRemover = UnexpectedBackgroundRemover
+    monkeypatch.setitem(sys.modules, "hy3dshape.rembg", fake_rembg)
+
+    image = Image.new("P", (64, 64), 1)
+    image.putpalette([255, 255, 255, 40, 80, 120] + [0, 0, 0] * 254)
+    image.putpixel((0, 0), 0)
+    path = tmp_path / "palette_transparency.png"
+    image.save(path, transparency=0)
+
+    prepared = isolated_core.image_to_3d._prepare_image(path, remove_background=True)
+    assert prepared.mode == "RGBA"
+    assert prepared.getpixel((0, 0))[3] == 0
+    assert calls["rembg"] == 0
+
+
 def test_hunyuan_asset_names_do_not_overwrite_existing_outputs(tmp_path: Path):
     from engines.image_to_3d.hunyuan_adapter import _unique_asset_stem
 
