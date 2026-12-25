@@ -373,7 +373,10 @@ def validate_blender_operation(
         params["frame_end"] = f_end
         params["fps"] = max(12, min(120, int(params.get("fps", 24))))
         params["axis"] = str(params.get("axis", "Z")).upper() if str(params.get("axis", "Z")).upper() in {"X", "Y", "Z"} else "Z"
-        params["amplitude"] = float(params.get("amplitude", 1.0))
+        amplitude = float(params.get("amplitude", 1.0))
+        if not math.isfinite(amplitude) or abs(amplitude) > 10.0:
+            raise ValidationError("Animation amplitude must be finite and between -10 and 10.", code="INVALID_ANIMATION_AMPLITUDE")
+        params["amplitude"] = amplitude
         if "bone_name" in params:
             bone_name = str(params["bone_name"]).strip()
             if not bone_name or len(bone_name) > 64:
