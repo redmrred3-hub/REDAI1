@@ -385,7 +385,8 @@ class TextTo3DEngine:
         assets_dir = self.core.config.path("assets_dir")
         assets_dir.mkdir(parents=True, exist_ok=True)
         safe = self.core.files.sanitize_filename(prompt[:40], fallback="t2i")
-        img_path = assets_dir / f"t2i_{safe}_{seed}.png"
+        reference_stem = _unique_output_stem(assets_dir, f"t2i_{safe}_{seed}")
+        img_path = assets_dir / f"{reference_stem}.png"
         image.save(str(img_path))
         return img_path, styled_prompt
 
