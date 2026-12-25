@@ -69,6 +69,35 @@ def _extract_studio_matte(img: Image.Image) -> Image.Image:
     return Image.fromarray(rgba, mode="RGBA")
 
 
+def _load_validated_input_image(image_path: Path) -> Image.Image:
+    """Decode a bounded image fully before loading the multi-gigabyte Hunyuan model."""
+    try:
+        with Image.open(image_path) as probe:
+            image_format = str(probe.format or "").upper()
+            width, height = probe.size
+            if image_format not in {"PNG", "JPEG", "WEBP"}:
+                raise GenerationError(
+                    f"Unsupported image content format '{image_format or 'unknown'}'.",
+                    code="UNSUPPORTED_IMAGE",
+                )
+            if width < 16 or height < 16 or width > 8192 or height > 8192 or width * height > 40_000_000:
+                raise GenerationError(
+                    "Input image dimensions must be between 16 and 8192 pixels per side and no more than 40 megapixels.",
+                    code="IMAGE_DIMENSIONS_EXCEEDED",
+                )
+            probe.verify()
+        with Image.open(image_path) as source:
+            source.load()
+            return source.copy()
+    except GenerationError:
+        raise
+    except Exception as exc:
+        raise GenerationError(
+            f"Input image could not be decoded safely: {type(exc).__name__}: {exc}",
+            code="INVALID_IMAGE_CONTENT",
+        ) from exc
+
+
 def _move_pipeline_device(pipeline: Any, device: str) -> None:
     """Safely move Hunyuan3D pipeline and all nested nn.Module submodules between GPU and CPU RAM."""
     if getattr(pipeline, "_redai_cpu_offload", False):
@@ -243,7 +272,7 @@ class HunyuanImageTo3DEngine:
             pass
 
     def _prepare_image(self, image_path: Path, remove_background: bool) -> Image.Image:
-        img = Image.open(image_path)
+        img = _load_validated_input_image(image_path)
         has_transparency = False
         if img.mode == "RGBA":
             alpha_min, _ = img.getextrema()[3]
@@ -299,15 +328,16 @@ class HunyuanImageTo3DEngine:
         )
 
         if task_id:
-            self.core.tasks.update_progress(task_id, 15.0, "loading_hunyuan3d")
+            self.core.tasks.update_progress(task_id, 15.0, "preparing_image")
+
+        # Decode and validate user input before acquiring the large neural model.
+        prepared_image = self._prepare_image(src, rembg_flag)
+
+        if task_id:
+            self.core.tasks.update_progress(task_id, 30.0, "loading_hunyuan3d")
 
         t0 = time.perf_counter()
         pipeline = self.core.models.acquire(self.MODEL_NAME, require_cuda=True)
-
-        if task_id:
-            self.core.tasks.update_progress(task_id, 35.0, "preparing_image")
-
-        prepared_image = self._prepare_image(src, rembg_flag)
 
         low_vram = bool(self.core.config.get("gpu.low_vram_mode", True))
         unload_after = bool(self.core.config.get("gpu.unload_to_cpu_after_inference", True))
