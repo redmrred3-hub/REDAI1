@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -24,12 +25,25 @@ def _assert_kaggle_requirements_preserve_torch(requirements_file: Path) -> None:
     """Fail before pip if the Kaggle requirements ever add a torch package."""
     forbidden = {"torch", "torchvision", "torchaudio"}
     for raw_line in requirements_file.read_text(encoding="utf-8").splitlines():
-        line = raw_line.split("#", 1)[0].strip()
-        if not line or line.startswith(("-", "git+", "http:", "https:")):
+        line = raw_line.strip()
+        if not line or line.startswith("#"):
             continue
-        package = line.split(";", 1)[0].strip()
-        for separator in ("==", ">=", "<=", "~=", "!=", ">", "<", "["):
-            package = package.split(separator, 1)[0]
+        if line.startswith(("-e ", "--editable ")):
+            line = line.split(None, 1)[1].strip()
+        elif line.startswith("-"):
+            continue
+
+        # Detect direct URL/VCS requirements through their explicit egg name;
+        # ordinary PEP 508 direct references are parsed from the left-hand name.
+        if line.startswith(("git+", "http:", "https:")):
+            egg = re.search(r"[#&]egg=([A-Za-z0-9_.-]+)", line)
+            if not egg:
+                continue
+            package = egg.group(1)
+        else:
+            package = re.split(r"\\s*@\\s*", line, maxsplit=1)[0]
+            package = re.split(r"[<>=!~;\\[]", package, maxsplit=1)[0]
+
         normalized = package.strip().lower().replace("_", "-")
         if normalized in forbidden:
             raise RuntimeError(
