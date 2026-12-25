@@ -38,6 +38,7 @@ gpu:
   min_paint_vram_gb: 15.5
   low_vram_mode: true
   enable_cpu_offload_below_vram_gb: 16.0
+  unload_to_cpu_after_inference: true
   staged_execution: true
   clear_cache_between_stages: true
 
@@ -80,6 +81,18 @@ text_to_3d:
   default_guidance_scale: 0.0
   default_seed: 1234
   allow_procedural_fallback: true
+
+# ─── Neural Text-to-Image Front-End for Stage 3 ──────────────────────
+generation:
+  text_to_image:
+    enabled: true
+    model_id: stabilityai/sd-turbo
+    fallback_model_id: stable-diffusion-v1-5/stable-diffusion-v1-5
+    width: 512
+    height: 512
+    steps: 4
+    guidance_scale: 0.0
+    allow_procedural_fallback: true
 
 # ─── Stage 4: Image-to-3D Engine ─────────────────────────────────────
 image_to_3d:
