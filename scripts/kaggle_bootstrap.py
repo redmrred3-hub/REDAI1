@@ -41,8 +41,8 @@ def _assert_kaggle_requirements_preserve_torch(requirements_file: Path) -> None:
                 continue
             package = egg.group(1)
         else:
-            package = re.split(r"\\s*@\\s*", line, maxsplit=1)[0]
-            package = re.split(r"[<>=!~;\\[]", package, maxsplit=1)[0]
+            package = re.split(r"\s*@\s*", line, maxsplit=1)[0]
+            package = re.split(r"[<>=!~;\[]", package, maxsplit=1)[0]
 
         normalized = package.strip().lower().replace("_", "-")
         if normalized in forbidden:
