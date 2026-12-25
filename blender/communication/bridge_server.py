@@ -890,7 +890,19 @@ def execute_bpy_action(action: str, params: Dict[str, Any], confirmed: bool = Fa
         ed = arm.data.edit_bones
         ed.remove(ed[0])
         preset = str(params.get("preset", "spine_chain")).lower()
-        if preset == "biped_simple":
+        if preset == "custom":
+            definitions = params.get("bone_definitions") or []
+            created = {}
+            for definition in definitions:
+                bone = ed.new(str(definition["name"]))
+                bone.head = tuple(float(v) for v in definition["head"])
+                bone.tail = tuple(float(v) for v in definition["tail"])
+                created[bone.name] = bone
+            for definition in definitions:
+                parent_name = definition.get("parent")
+                if parent_name:
+                    created[definition["name"]].parent = created[parent_name]
+        elif preset == "biped_simple":
             pelvis = ed.new("Pelvis")
             pelvis.head, pelvis.tail = (0.0, 0.0, span_z * 0.42), (0.0, 0.0, span_z * 0.56)
             spine = ed.new("Spine")
