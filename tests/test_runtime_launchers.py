@@ -42,3 +42,10 @@ def test_kaggle_gpu_notebook_is_valid_and_non_destructive():
     assert "git reset --hard" not in source
     assert "git clean -fd" not in source
     assert "pip install" not in source
+
+def test_live_smoke_tests_are_non_destructive():
+    blender = (ROOT / "scripts" / "blender_live_smoke_test.py").read_text(encoding="utf-8")
+    unreal = (ROOT / "scripts" / "unreal_live_import_smoke.py").read_text(encoding="utf-8")
+    assert 'if not bpy.app.background:' in blender
+    assert 'read_factory_settings(use_empty=True)' in blender
+    assert 'task.replace_existing = False' in unreal
