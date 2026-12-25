@@ -31,7 +31,7 @@ def main():
         task.filename = source
         task.destination_path = destination
         task.automated = True
-        task.replace_existing = True
+        task.replace_existing = False
         task.save = True
         unreal.AssetToolsHelpers.get_asset_tools().import_asset_tasks([task])
         imported = list(task.imported_object_paths or [])
