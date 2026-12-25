@@ -325,43 +325,50 @@ class RiggingEngine:
         return weights
 
     def create_rig_in_blender(self, skeleton: Skeleton, mesh_path: str,
-                              armature_name: str = "Armature") -> Dict[str, Any]:
-        """Build a bridge-allowlisted armature operation for the exported rig data.
-
-        The current Blender bridge can build its biped preset or a generic spine
-        chain. Full custom CPU skeleton definitions remain in the rig bundle and
-        are not falsely represented as being imported into Blender.
-        """
+                              armature_name: str = "Armature",
+                              weights_path: Optional[str] = None) -> Dict[str, Any]:
+        """Build a custom Blender armature and optionally transfer computed CPU weights."""
+        positions = {
+            str(bone["name"]): np.asarray(bone.get("bind_pos", bone.get("pos", [0, 0, 0])), dtype=float)
+            for bone in skeleton.bones
+        }
+        children: Dict[str, List[str]] = {name: [] for name in positions}
+        for bone in skeleton.bones:
+            parent = bone.get("parent")
+            if parent in children:
+                children[str(parent)].append(str(bone["name"]))
         bone_definitions = []
         for bone in skeleton.bones:
-            head = np.asarray(bone.get("bind_pos", bone.get("pos", [0, 0, 0])), dtype=float)
-            tail = np.asarray(bone.get("tail", [0, 0, 0]), dtype=float)
+            name = str(bone["name"])
+            head = positions[name]
+            child_names = children[name]
+            tail = positions[child_names[0]] if child_names else head + np.array([0.0, 0.0, 0.05])
             if np.linalg.norm(tail - head) < 1e-5:
-                tail = head + np.array([0.0, 0.0, 0.05], dtype=float)
+                tail = head + np.array([0.0, 0.0, 0.05])
             bone_definitions.append({
-                "name": str(bone["name"]),
+                "name": name,
                 "parent": bone.get("parent"),
                 "head": head.tolist(),
                 "tail": tail.tolist(),
             })
+        armature_params = {
+            "name": str(armature_name),
+            "preset": "custom",
+            "bone_definitions": bone_definitions,
+            "bind_weights": "NONE" if weights_path else "AUTOMATIC",
+        }
+        if weights_path:
+            armature_params["weights_path"] = str(weights_path)
         operations = [
             {"action": "import_asset", "params": {"filepath": str(mesh_path)}},
-            {
-                "action": "create_armature",
-                "params": {
-                    "name": str(armature_name),
-                    "preset": "custom",
-                    "bone_definitions": bone_definitions,
-                    "bind_weights": "AUTOMATIC",
-                },
-            },
+            {"action": "create_armature", "params": armature_params},
         ]
         return {
             "operations": operations,
             "armature_name": armature_name,
             "bone_count": len(skeleton.bones),
-            "blender_preset": blender_preset,
-            "custom_skeleton_exported_separately": True,
+            "blender_preset": "custom",
+            "custom_weights": bool(weights_path),
         }
 
     def export_rig_bundle(

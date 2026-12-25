@@ -632,3 +632,24 @@ def test_custom_rig_definition_validation():
                 "action": "create_armature",
                 "params": {"bone_definitions": definitions},
             })
+
+
+def test_custom_skinning_weight_bundle_path_validation(tmp_path):
+    import numpy as np
+
+    weight_file = tmp_path / "weights.npz"
+    np.savez_compressed(weight_file, root=np.asarray([1.0], dtype=np.float32))
+    validated = validate_blender_operation({
+        "action": "create_armature",
+        "params": {"preset": "custom", "bone_definitions": [
+            {"name": "root", "head": [0, 0, 0], "tail": [0, 0, 1]}
+        ], "weights_path": str(weight_file)},
+    }, allowed_roots=[tmp_path])
+    assert validated["params"]["weights_path"] == str(weight_file.resolve())
+    assert validated["params"]["bind_weights"] == "NONE"
+
+    with pytest.raises(SecurityError):
+        validate_blender_operation({
+            "action": "create_armature",
+            "params": {"weights_path": str(weight_file)},
+        }, allowed_roots=[tmp_path.parent])

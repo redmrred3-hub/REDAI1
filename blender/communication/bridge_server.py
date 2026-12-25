@@ -887,6 +887,8 @@ def execute_bpy_action(action: str, params: Dict[str, Any], confirmed: bool = Fa
         arm = bpy.context.active_object
         arm.name = str(params.get("name", "RED_AI_Armature"))
         arm.show_in_front = True
+        if preset == "custom":
+            arm.location = (0.0, 0.0, 0.0)
         ed = arm.data.edit_bones
         ed.remove(ed[0])
         preset = str(params.get("preset", "spine_chain")).lower()
@@ -935,13 +937,50 @@ def execute_bpy_action(action: str, params: Dict[str, Any], confirmed: bool = Fa
         with _view3d_override(bpy):
             bpy.ops.object.mode_set(mode="OBJECT")
         bind = str(params.get("bind_weights", "AUTOMATIC")).upper()
-        if target is not None and target.type == "MESH" and bind != "NONE":
+        weights_path = params.get("weights_path")
+        if target is not None and target.type == "MESH" and weights_path:
+            import numpy as np
+            from pathlib import Path
+            weight_file = Path(str(weights_path)).resolve()
+            if not weight_file.is_file() or weight_file.suffix.lower() != ".npz" or weight_file.stat().st_size > 256 * 1024 * 1024:
+                return {"ok": False, "error": "Skinning weights file is missing, invalid, or exceeds 256 MiB."}
+            try:
+                with np.load(str(weight_file), allow_pickle=False) as bundle:
+                    weight_arrays = {str(key): np.asarray(bundle[key], dtype=np.float32) for key in bundle.files}
+                if set(weight_arrays) != {bone.name for bone in arm.data.bones}:
+                    return {"ok": False, "error": "Skinning weight names do not match the created armature bones."}
+                vertex_count = len(target.data.vertices)
+                for bone_name, values in weight_arrays.items():
+                    if values.ndim != 1 or len(values) != vertex_count:
+                        return {"ok": False, "error": f"Skinning weights for {bone_name} do not match mesh vertex count."}
+                    if not np.isfinite(values).all() or np.any(values < 0.0) or np.any(values > 1.0):
+                        return {"ok": False, "error": f"Skinning weights for {bone_name} contain invalid values."}
+                total = np.zeros(vertex_count, dtype=np.float32)
+                for values in weight_arrays.values():
+                    total += values
+                if vertex_count and not np.allclose(total, 1.0, atol=2e-3):
+                    return {"ok": False, "error": "Skinning weights must be normalized per vertex."}
+                for bone_name, values in weight_arrays.items():
+                    group = target.vertex_groups.new(name=bone_name)
+                    for vertex_index in np.flatnonzero(values > 1e-6):
+                        group.add([int(vertex_index)], float(values[vertex_index]), "REPLACE")
+                modifier = target.modifiers.new(name="RED_AI_Armature", type="ARMATURE")
+                modifier.object = arm
+                target.parent = arm
+                _select_only(bpy, target)
+                bound_method = "CUSTOM_WEIGHTS"
+            except Exception as exc:
+                return {"ok": False, "error": f"Could not apply custom skinning weights: {type(exc).__name__}: {exc}"}
+        elif target is not None and target.type == "MESH" and bind != "NONE":
             _select_only(bpy, target)
             arm.select_set(True)
             bpy.context.view_layer.objects.active = arm
             with _view3d_override(bpy):
                 bpy.ops.object.parent_set(type="ARMATURE_AUTO" if bind == "AUTOMATIC" else "ARMATURE_ENVELOPE")
-        return {"ok": True, "armature_name": arm.name, "bones": len(arm.data.bones), "bound_to": target.name if target else None, "preset": preset}
+            bound_method = bind
+        else:
+            bound_method = "NONE"
+        return {"ok": True, "armature_name": arm.name, "bones": len(arm.data.bones), "bound_to": target.name if target else None, "preset": preset, "weight_binding": bound_method}
 
     if action == "animate_object":
         scene = bpy.context.scene

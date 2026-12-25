@@ -270,6 +270,19 @@ def validate_blender_operation(
         if bind not in {"AUTOMATIC", "ENVELOPE", "NONE"}:
             bind = "AUTOMATIC"
         params["bind_weights"] = bind
+        raw_weights = params.get("weights_path")
+        if raw_weights:
+            weights_path = Path(str(raw_weights)).resolve()
+            if weights_path.suffix.lower() != ".npz" or not weights_path.is_file():
+                raise ValidationError("Custom skinning weights must reference an existing .npz file.", code="INVALID_SKINNING_FILE")
+            if weights_path.stat().st_size > 256 * 1024 * 1024:
+                raise ValidationError("Skinned weight bundle exceeds the 256 MiB limit.", code="SKINNING_FILE_TOO_LARGE")
+            if allowed_roots:
+                roots = [Path(root).resolve() for root in allowed_roots]
+                if not any(_is_within(weights_path, root) for root in roots):
+                    raise SecurityError("Skinning weight bundle is outside approved workspace/export roots.", code="PATH_TRAVERSAL_BLOCKED")
+            params["weights_path"] = str(weights_path)
+            params["bind_weights"] = "NONE"
 
     elif action == "animate_object":
         preset = str(params.get("preset", "turntable")).lower()
