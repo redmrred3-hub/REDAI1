@@ -81,7 +81,8 @@ def main() -> int:
     # Fetch the pinned Hunyuan source code only; model weights stay in /kaggle/input.
     run([sys.executable, str(root / "scripts" / "kaggle_setup.py"), "--skip-preflight"], cwd=root)
     print("\nSETUP COMPLETE: RED AI code and Hunyuan source are ready.")
-    print("Next: provide an input image and run scripts/kaggle_shape_smoke_test.py.")
+    print("Next: launch Studio with: python browser/app.py --share")
+    print("Launching Studio does not generate a model; generation starts only when you press a Studio generation button.")
     return 0
 
 
