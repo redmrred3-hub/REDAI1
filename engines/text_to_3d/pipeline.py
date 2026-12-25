@@ -423,6 +423,41 @@ class TextTo3DEngine:
             raise GenerationError("seed must be an integer between 0 and 4294967295.", code="INVALID_GENERATION_PARAMETER") from exc
         if seed_val < 0 or seed_val > 4294967295:
             raise GenerationError("seed must be between 0 and 4294967295.", code="INVALID_GENERATION_PARAMETER")
+        # Validate all user-controlled numeric options before availability checks or model loading.
+        def _bounded_int(name: str, value: Any, default: int, minimum: int, maximum: int) -> int:
+            candidate = default if value is None else value
+            if isinstance(candidate, bool):
+                raise GenerationError(f"{name} must be an integer from {minimum} to {maximum}.", code="INVALID_GENERATION_PARAMETER")
+            try:
+                parsed_value = int(candidate)
+                if isinstance(candidate, float) and not candidate.is_integer():
+                    raise ValueError("fractional value")
+                if isinstance(candidate, str) and str(parsed_value) != candidate.strip():
+                    raise ValueError("non-integer string")
+            except (TypeError, ValueError, OverflowError) as exc:
+                raise GenerationError(f"{name} must be an integer from {minimum} to {maximum}.", code="INVALID_GENERATION_PARAMETER") from exc
+            if not minimum <= parsed_value <= maximum:
+                raise GenerationError(f"{name} must be from {minimum} to {maximum}.", code="INVALID_GENERATION_PARAMETER")
+            return parsed_value
+
+        def _bounded_float(name: str, value: Any, default: float, minimum: float, maximum: float) -> float:
+            candidate = default if value is None else value
+            if isinstance(candidate, bool):
+                raise GenerationError(f"{name} must be a finite number from {minimum} to {maximum}.", code="INVALID_GENERATION_PARAMETER")
+            try:
+                parsed_value = float(candidate)
+            except (TypeError, ValueError, OverflowError) as exc:
+                raise GenerationError(f"{name} must be a finite number from {minimum} to {maximum}.", code="INVALID_GENERATION_PARAMETER") from exc
+            if not np.isfinite(parsed_value) or not minimum <= parsed_value <= maximum:
+                raise GenerationError(f"{name} must be a finite number from {minimum} to {maximum}.", code="INVALID_GENERATION_PARAMETER")
+            return parsed_value
+
+        steps_val = _bounded_int("steps", steps, int(parsed.get("steps", 30)), 1, 100)
+        octree_val = _bounded_int("octree_resolution", octree_resolution, int(parsed.get("octree_resolution", 256)), 64, 512)
+        guidance_val = None if guidance is None else _bounded_float("guidance", guidance, 7.5, 0.0, 20.0)
+        if allow_procedural_fallback is not None and not isinstance(allow_procedural_fallback, bool):
+            raise GenerationError("allow_procedural_fallback must be a boolean.", code="INVALID_GENERATION_PARAMETER")
+
         allow_fallback = (
             bool(self.core.config.get("generation.text_to_image.allow_procedural_fallback", self.core.config.get("text_to_3d.allow_procedural_fallback", True)))
             if allow_procedural_fallback is None
@@ -469,9 +504,9 @@ class TextTo3DEngine:
                     self.core.tasks.update_progress(task_id, 55.0, "image_to_3d_stage")
                 i23d_res = self.core.image_to_3d.generate(
                     image_path=ref_img,
-                    steps=steps or parsed["steps"],
-                    guidance=guidance,
-                    octree_resolution=octree_resolution or parsed["octree_resolution"],
+                    steps=steps_val,
+                    guidance=guidance_val,
+                    octree_resolution=octree_val,
                     seed=seed_val,
                     remove_background=True,
                     project_colors=project_colors,
