@@ -243,6 +243,7 @@ def test_animation_clip_builds_bridge_operation(isolated_core):
         skeleton_hierarchy=[],
     )
     operation = AnimationBaking(isolated_core).to_blender_operation(clip, "RED_AI_Armature")
+    from blender.validation.schema import validate_blender_operation
     validated = validate_blender_operation(operation)
     assert validated["action"] == "apply_animation_clip"
     assert validated["params"]["target"] == "RED_AI_Armature"

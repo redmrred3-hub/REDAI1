@@ -670,3 +670,29 @@ def test_apply_animation_clip_schema_validation():
             "action": "apply_animation_clip",
             "params": {"tracks": {"root": [[0, 0, 0, 0, 0, 0, 0]]}},
         })
+
+
+def test_unreal_export_preserves_animated_skinned_glb(isolated_core, tmp_path, monkeypatch):
+    import sys
+    from types import SimpleNamespace
+
+    source = tmp_path / "animated_character.glb"
+    trimesh.creation.box().export(str(source))
+    class FakeGLTF:
+        def __init__(self):
+            self.animations = [object()]
+            self.skins = [object()]
+            self.buffers = []
+            self.images = []
+        def load(self, path):
+            return self
+
+    monkeypatch.setitem(sys.modules, "pygltflib", SimpleNamespace(GLTF2=FakeGLTF))
+    report = isolated_core.unreal_exporter.prepare_asset(
+        mesh_path=source, asset_name="AnimatedCharacter", apply_pbr_if_untextured=True
+    )
+    preserved = Path(report["exports"]["glb"])
+    assert preserved.read_bytes() == source.read_bytes()
+    assert report["animation_summary"]["has_animation"] is True
+    assert report["animation_summary"]["has_skin"] is True
+    assert report["material_compatibility"]["source_scene_preserved"] is True

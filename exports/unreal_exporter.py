@@ -90,6 +90,7 @@ class UnrealExporter:
         has_animation = False
         has_skin = False
         anim_count = 0
+        g_probe = None
         if src.suffix.lower() in {".glb", ".gltf"}:
             try:
                 import pygltflib
@@ -99,6 +100,36 @@ class UnrealExporter:
                 has_skin = len(g_probe.skins or []) > 0
             except Exception:
                 pass
+
+        # Preserve source glTF scene data whenever it contains a skeleton or animation.
+        # Trimesh mesh re-export is intentionally bypassed because it would flatten these tracks.
+        preserve_source_scene = bool(has_animation or has_skin)
+        scale_applied = bool(scale_to_centimeters and not preserve_source_scene)
+        source_scene_path = src
+        if preserve_source_scene:
+            export_mesh_obj = mesh.copy()
+            if scale_to_centimeters:
+                warnings.append("Animated/skinned source scene was preserved without mesh re-scaling; use Unreal import scale 100 or Blender FBX preparation.")
+            if src.suffix.lower() == ".glb":
+                shutil.copy2(src, glb_path)
+                source_scene_path = glb_path
+            else:
+                source_scene_dir = meshes_dir / f"{ue_name}_SourceScene"
+                source_scene_dir.mkdir(parents=True, exist_ok=True)
+                source_scene_path = source_scene_dir / src.name
+                shutil.copy2(src, source_scene_path)
+                # Copy local URI dependencies while retaining their relative paths.
+                for collection in (getattr(g_probe, "buffers", []) or [], getattr(g_probe, "images", []) or []):
+                    for resource in collection:
+                        uri = getattr(resource, "uri", None)
+                        if not uri or uri.startswith("data:") or "://" in uri:
+                            continue
+                        source_resource = (src.parent / uri).resolve()
+                        if not source_resource.is_relative_to(src.parent.resolve()) or not source_resource.is_file():
+                            raise ValidationError(f"Animated glTF dependency is missing or outside the source folder: {uri}", code="UE_GLTF_DEPENDENCY")
+                        destination = source_scene_dir / Path(uri)
+                        destination.parent.mkdir(parents=True, exist_ok=True)
+                        shutil.copy2(source_resource, destination)
 
         # Detect an existing base-color texture so the optional PBR pass does
         # not overwrite a material that is already textured.
@@ -112,7 +143,14 @@ class UnrealExporter:
 
         # Copy any generated/baked textures cleanly into Materials/ for UE 5.8 bundle completeness
         copied_textures: Dict[str, str] = {}
-        if apply_pbr_if_untextured and not has_albedo_texture:
+        if preserve_source_scene:
+            material_info = {
+                "material_name": self.normalize_asset_name("SourceScene", "material"),
+                "textures": {},
+                "source_scene_preserved": True,
+                "textures_not_reprocessed": True,
+            }
+        elif apply_pbr_if_untextured and not has_albedo_texture:
             material_input = src
             scaled_source = None
             if scale_to_centimeters:
@@ -167,7 +205,7 @@ class UnrealExporter:
             try:
                 blender_ctrl.execute_batch(
                     [
-                        {"action": "import_asset", "params": {"filepath": str(glb_path)}},
+                        {"action": "import_asset", "params": {"filepath": str(source_scene_path if preserve_source_scene else glb_path)}},
                         {"action": "prepare_unreal_export", "params": {"asset_name": ue_name}},
                         {"action": "export_asset", "params": {"filepath": str(fbx_path), "format": "fbx"}},
                     ]
@@ -195,21 +233,22 @@ class UnrealExporter:
             "source_mesh": str(src),
             "export_root": str(export_root),
             "exports": {
-                "glb": str(glb_path),
+                "glb": str(glb_path) if glb_path.is_file() else None,
+                "source_scene": str(source_scene_path) if preserve_source_scene else None,
                 "obj": str(obj_path),
                 "fbx": fbx_status,
             },
             "scale_recommendation": {
                 "blender_unit": "meters",
                 "unreal_unit": "centimeters",
-                "applied_scale_multiplier": 100.0 if scale_to_centimeters else 1.0,
-                "ue_import_uniform_scale": 1.0 if scale_to_centimeters else 100.0,
+                "applied_scale_multiplier": 100.0 if scale_applied else 1.0,
+                "ue_import_uniform_scale": 1.0 if scale_applied else 100.0,
             },
             "mesh_stats": stats,
             "material_compatibility": material_info,
             "warnings": warnings,
             "import_checklist": [
-                f"Import {glb_path.name} (or .fbx via Blender) into Content/{ue_name}/.",
+                f"Import {(source_scene_path if preserve_source_scene else glb_path).name} (or .fbx via Blender) into Content/{ue_name}/.",
                 "Enable Import Materials & Textures (ORM/Normal/Albedo included in Materials/).",
                 "Enable Import Animations / Skeletal Mesh in UE 5.8 FBX/Interchange if animated." if (has_animation or has_skin) else "Use Static Mesh Interchange pipeline in UE 5.8.",
                 "Keep Import Uniform Scale = 100.0 unless exported with scale_to_centimeters=True.",
