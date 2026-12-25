@@ -1186,7 +1186,11 @@ def execute_bpy_action(action: str, params: Dict[str, Any], confirmed: bool = Fa
         scene = bpy.context.scene
         prev_engine = scene.render.engine
         prev_samples = getattr(scene.cycles, "samples", 32)
+        previous_active_node = tree.nodes.active
         saved_files: Dict[str, str] = {}
+        created_images = []
+        created_nodes = []
+        wire_material = bool(params.get("wire_material", True))
         try:
             scene.render.engine = "CYCLES"
             scene.cycles.samples = samples
@@ -1194,24 +1198,42 @@ def execute_bpy_action(action: str, params: Dict[str, Any], confirmed: bool = Fa
             for btype in bake_types:
                 img_name = f"{obj.name}_{btype}"
                 img = bpy.data.images.new(img_name, width=res, height=res, is_data=(btype in {"AO", "NORMAL", "ROUGHNESS"}))
+                created_images.append(img)
                 tex_node = tree.nodes.new(type="ShaderNodeTexImage")
+                created_nodes.append(tex_node)
                 tex_node.image = img
                 tree.nodes.active = tex_node
+                with _view3d_override(bpy):
+                    bpy.ops.object.bake(type=btype, margin=margin, use_clear=True)
+                out_file = out_dir / f"{obj.name}_{btype.lower()}.png"
+                img.file_format = "PNG"
+                img.filepath_raw = str(out_file)
+                img.save()
+                saved_files[btype.lower()] = str(out_file)
+                if not wire_material:
+                    tree.nodes.remove(tex_node)
+                    created_nodes.remove(tex_node)
+                    bpy.data.images.remove(img)
+                    created_images.remove(img)
+        except Exception:
+            # Do not leave partially-created maps or orphaned image nodes after a failed bake.
+            for node in reversed(created_nodes):
+                if node.id_data is tree:
+                    tree.nodes.remove(node)
+            for image in reversed(created_images):
+                if image.name in bpy.data.images:
+                    bpy.data.images.remove(image)
+            for file_path in saved_files.values():
                 try:
-                    with _view3d_override(bpy):
-                        bpy.ops.object.bake(type=btype, margin=margin, use_clear=True)
-                    out_file = out_dir / f"{obj.name}_{btype.lower()}.png"
-                    img.file_format = "PNG"
-                    img.filepath_raw = str(out_file)
-                    img.save()
-                    saved_files[btype.lower()] = str(out_file)
-                finally:
-                    if not params.get("wire_material", True):
-                        tree.nodes.remove(tex_node)
+                    Path(file_path).unlink(missing_ok=True)
+                except OSError:
+                    pass
+            raise
         finally:
             scene.render.engine = prev_engine
             if hasattr(scene, "cycles"):
                 scene.cycles.samples = prev_samples
+            tree.nodes.active = previous_active_node if previous_active_node and previous_active_node.name in tree.nodes else None
         return {"ok": True, "object_name": obj.name, "resolution": res, "samples": samples, "baked_files": saved_files}
 
     if action == "render_preview":
