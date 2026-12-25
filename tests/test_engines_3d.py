@@ -509,3 +509,26 @@ def test_hunyuan_paint_constructor_failure_still_clears_cuda_cache(isolated_core
         )
 
     clear_cache.assert_called_once()
+
+
+def test_hunyuan_rejects_invalid_generation_parameters_before_model_load(isolated_core, tmp_path: Path):
+    image_path = tmp_path / "valid.png"
+    Image.new("RGB", (64, 64), (80, 90, 100)).save(image_path)
+
+    invalid_cases = [
+        ({"steps": 0}, "steps"),
+        ({"steps": 1.5}, "steps"),
+        ({"guidance": float("nan")}, "guidance"),
+        ({"guidance": 21.0}, "guidance"),
+        ({"octree_resolution": 32}, "octree_resolution"),
+        ({"num_chunks": 0}, "num_chunks"),
+        ({"seed": -1}, "seed"),
+        ({"seed": 1.25}, "seed"),
+        ({"export_formats": ["not-a-format"]}, "export format"),
+    ]
+    with patch.object(isolated_core.models, "acquire") as acquire:
+        for params, expected in invalid_cases:
+            with pytest.raises(GenerationError) as error:
+                isolated_core.image_to_3d.generate(image_path, **params)
+            assert expected in str(error.value).lower()
+        acquire.assert_not_called()
