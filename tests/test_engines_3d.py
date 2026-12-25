@@ -35,6 +35,16 @@ def test_image_to_3d_input_validation(isolated_core, tmp_path: Path):
         isolated_core.image_to_3d.generate(bad_ext)
 
 
+def test_hunyuan_asset_names_do_not_overwrite_existing_outputs(tmp_path: Path):
+    from engines.image_to_3d.hunyuan_adapter import _unique_asset_stem
+
+    assert _unique_asset_stem(tmp_path, "RED_AI_robot_1234") == "RED_AI_robot_1234"
+    (tmp_path / "RED_AI_robot_1234.glb").write_bytes(b"existing asset")
+    assert _unique_asset_stem(tmp_path, "RED_AI_robot_1234") == "RED_AI_robot_1234_2"
+    (tmp_path / "RED_AI_robot_1234_2_cutout.png").write_bytes(b"existing sidecar")
+    assert _unique_asset_stem(tmp_path, "RED_AI_robot_1234") == "RED_AI_robot_1234_3"
+
+
 def test_hunyuan_rejects_corrupt_and_oversized_images_before_model_load(isolated_core, tmp_path: Path):
     from engines.image_to_3d.hunyuan_adapter import _load_validated_input_image
 
