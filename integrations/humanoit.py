@@ -170,13 +170,38 @@ def inspect_glb2(path: str | Path) -> Dict[str, Any]:
     if not isinstance(meshes, list) or not meshes:
         raise ValueError("The GLB contains no mesh definitions to register as a character asset.")
     skins = document.get("skins") or []
+    nodes = document.get("nodes") or []
+    if not isinstance(skins, list) or not skins:
+        raise ValueError(
+            "This export has no glTF skin. Export Humanoit's Rigged model or Animation rig, not Surface model."
+        )
+    if not isinstance(nodes, list) or not nodes:
+        raise ValueError("The character GLB contains no node hierarchy.")
+    joint_count = 0
+    for skin in skins:
+        joints = skin.get("joints") if isinstance(skin, dict) else None
+        if not isinstance(joints, list) or not joints:
+            raise ValueError("A character skin has no joint list.")
+        if len(joints) > 10000 or any(
+            isinstance(index, bool) or not isinstance(index, int) or index < 0 or index >= len(nodes)
+            for index in joints
+        ):
+            raise ValueError("A character skin contains invalid joint-node references.")
+        if len(set(joints)) != len(joints):
+            raise ValueError("A character skin contains duplicate joint references.")
+        joint_count = max(joint_count, len(joints))
+    if joint_count < 5:
+        raise ValueError("The character skin has too few joints to be treated as a usable rig.")
     animations = document.get("animations") or []
+    if not isinstance(animations, list):
+        raise ValueError("The character animation list is malformed.")
     return {
         "format": "glTF 2.0 GLB",
         "size_bytes": size,
         "mesh_count": len(meshes),
-        "skin_count": len(skins) if isinstance(skins, list) else 0,
-        "animation_count": len(animations) if isinstance(animations, list) else 0,
-        "has_rig": bool(skins),
+        "skin_count": len(skins),
+        "joint_count": joint_count,
+        "animation_count": len(animations),
+        "has_rig": True,
         "has_animations": bool(animations),
     }
