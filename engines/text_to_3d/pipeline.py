@@ -20,7 +20,7 @@ def _unique_output_stem(output_dir: Path, requested_stem: str) -> str:
     """Avoid overwriting earlier text-to-3D assets or their export sidecars."""
     candidate = requested_stem
     suffix = 2
-    while any(output_dir.glob(f"{candidate}.*")):
+    while any(output_dir.glob(f"{candidate}.*")) or any(output_dir.glob(f"{candidate}_*")):
         candidate = f"{requested_stem}_{suffix}"
         suffix += 1
     return candidate
@@ -410,13 +410,37 @@ class TextTo3DEngine:
 
         t0 = time.perf_counter()
         parsed = extract_parameters(prompt)
-        seed_val = int(seed if seed is not None else self.core.config.get("generation.default_seed", self.core.config.get("text_to_3d.default_seed", 1234)))
+        seed_candidate = seed if seed is not None else self.core.config.get("generation.default_seed", self.core.config.get("text_to_3d.default_seed", 1234))
+        try:
+            if isinstance(seed_candidate, bool):
+                raise ValueError("boolean is not a valid seed")
+            seed_val = int(seed_candidate)
+            if isinstance(seed_candidate, float) and not seed_candidate.is_integer():
+                raise ValueError("fractional seed")
+            if isinstance(seed_candidate, str) and str(seed_val) != seed_candidate.strip():
+                raise ValueError("seed is not an integer")
+        except (TypeError, ValueError, OverflowError) as exc:
+            raise GenerationError("seed must be an integer between 0 and 4294967295.", code="INVALID_GENERATION_PARAMETER") from exc
+        if seed_val < 0 or seed_val > 4294967295:
+            raise GenerationError("seed must be between 0 and 4294967295.", code="INVALID_GENERATION_PARAMETER")
         allow_fallback = (
             bool(self.core.config.get("generation.text_to_image.allow_procedural_fallback", self.core.config.get("text_to_3d.allow_procedural_fallback", True)))
             if allow_procedural_fallback is None
             else allow_procedural_fallback
         )
-        formats = export_formats or ["glb"]
+        if export_formats is None:
+            formats = ["glb"]
+        else:
+            if not isinstance(export_formats, (list, tuple)) or not export_formats:
+                raise GenerationError("export_formats must be a non-empty list.", code="INVALID_EXPORT_FORMAT")
+            formats = [str(item).strip().lower() for item in export_formats]
+            supported_formats = set(self.core.geometry.SUPPORTED_FORMATS) | {"fbx"}
+            unsupported = sorted(set(formats) - supported_formats)
+            if unsupported:
+                raise GenerationError(
+                    f"Unsupported export format(s): {', '.join(unsupported)}.",
+                    code="INVALID_EXPORT_FORMAT",
+                )
 
         i23d_avail = self.core.image_to_3d.availability()
         t2i_enabled = bool(self.core.config.get("generation.text_to_image.enabled", True))
