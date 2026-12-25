@@ -201,15 +201,6 @@ controller:
   async_operations: true
   queue_size: 50
 
-# ─── Stage 10: Unreal Engine 5.8 Exporter ─────────────────────────────
-unreal:
-  target_version: 5.8
-  static_mesh_prefix: SM_
-  material_prefix: M_
-  texture_prefix: T_
-  max_recommended_triangles: 250000
-  unit_scale_cm: 100.0
-
 # ─── Stage 11: Model Library ──────────────────────────────────────────
 model_library:
   enable_catalog: true
@@ -264,7 +255,6 @@ pipeline:
     - image_to_3d
     - geometry_process
     - material_texture
-    - unreal_export
 
   # Quality presets
   quality:

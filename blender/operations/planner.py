@@ -38,7 +38,6 @@ _STAGE_RANK = {
     "setup_lighting": 90,
     "setup_camera": 92,
     "render_preview": 95,
-    "prepare_unreal_export": 98,
     "export_asset": 100,
 }
 
@@ -340,7 +339,7 @@ class DependencyResolver:
                 continue
             if act == "render_preview" and "render" in exclusions:
                 continue
-            if act in {"prepare_unreal_export", "export_asset"} and "export" in exclusions:
+            if act == "export_asset" and "export" in exclusions:
                 continue
             if act == "clear_scene" and "clear_scene" in exclusions:
                 continue
@@ -364,7 +363,7 @@ class DependencyResolver:
             if act == "assign_material" and "create_pbr_material" in last_by_action:
                 deps.append(last_by_action["create_pbr_material"])
             for build_act in ("build_wooden_table", "build_procedural_prop", "create_primitive", "import_asset"):
-                if act in {"transform_object", "modify_geometry", "unwrap_uvs", "assign_material", "bake_textures", "create_armature", "prepare_unreal_export"} and build_act in last_by_action:
+                if act in {"transform_object", "modify_geometry", "unwrap_uvs", "assign_material", "bake_textures", "create_armature"} and build_act in last_by_action:
                     if last_by_action[build_act] not in deps:
                         deps.append(last_by_action[build_act])
             if act == "bake_textures" and "unwrap_uvs" in last_by_action:
@@ -379,7 +378,7 @@ class DependencyResolver:
                         deps.append(last_by_action[animation_act])
                 if "create_armature" in last_by_action and last_by_action["create_armature"] not in deps:
                     deps.append(last_by_action["create_armature"])
-            if act in {"prepare_unreal_export", "export_asset"}:
+            if act == "export_asset":
                 for animation_act in ("apply_animation_clip", "bake_animation"):
                     if animation_act in last_by_action and last_by_action[animation_act] not in deps:
                         deps.append(last_by_action[animation_act])
@@ -387,9 +386,6 @@ class DependencyResolver:
                 for req in ("setup_camera", "setup_lighting"):
                     if req in last_by_action:
                         deps.append(last_by_action[req])
-            if act == "export_asset" and "prepare_unreal_export" in last_by_action:
-                deps.append(last_by_action["prepare_unreal_export"])
-
             risk = "high" if act in {"delete_object", "clear_scene"} else ("medium" if act in {"export_asset", "bake_textures", "remesh"} else "low")
             steps.append(
                 PlanStep(
@@ -475,7 +471,7 @@ class TaskPlanningEngine:
         # 3. Import active file only if explicitly requested OR preparing external active asset when scene lacks it
         if active_mesh_file and Path(active_mesh_file).is_file():
             should_import = parsed.needs_import_active or (
-                parsed.primary_intent in {"prepare_unreal", "prepare_model"}
+                parsed.primary_intent in {"prepare_model"}
                 and scene.source != "live"
                 and not context.created_objects
             )
@@ -721,7 +717,7 @@ class TaskPlanningEngine:
                 "params": animation_params,
                 "effect": f"Animate {anim_target} ({parsed.animation_type}, {parsed.animation_frames} frames)",
             })
-        if (parsed.wants_bake_animation or (parsed.wants_animation and parsed.wants_unreal)) and anim_target:
+        if parsed.wants_bake_animation and anim_target:
             raw_steps.append({"action": "bake_animation", "params": {"target": anim_target, "frame_start": 1, "frame_end": parsed.animation_frames}, "effect": f"Bake keyframes for {anim_target}"})
 
         # 11. Camera, Lighting & Preview Render
@@ -735,14 +731,12 @@ class TaskPlanningEngine:
             out_png = str((render_dir / "studio_preview.png").resolve())
             raw_steps.append({"action": "render_preview", "params": {"filepath": out_png, **parsed.render_spec}, "effect": f"Render {parsed.render_spec['resolution']}px studio preview"})
 
-        # 12. Unreal Engine 5.8 / Asset Export
-        if (parsed.wants_unreal or parsed.export_format) and "export" not in parsed.exclusions:
+        # 12. Generic asset export; external application imports remain user-controlled.
+        if parsed.export_format and "export" not in parsed.exclusions:
             export_dir = self.core.config.path("exports_dir") / "Blender"
             export_dir.mkdir(parents=True, exist_ok=True)
-            base_stem = self.core.files.sanitize_filename(obj_name or "Asset", fallback="Asset")
-            safe_name = base_stem if base_stem.startswith("SM_") else f"SM_{base_stem}"
-            fmt = parsed.export_format or "fbx"
-            raw_steps.append({"action": "prepare_unreal_export", "params": {"object_name": obj_name, "asset_name": safe_name}, "effect": f"Prepare {safe_name} (scale/UVs/naming) for UE 5.8"})
+            safe_name = self.core.files.sanitize_filename(obj_name or "Asset", fallback="Asset")
+            fmt = parsed.export_format.lower()
             raw_steps.append({"action": "export_asset", "params": {"filepath": str(export_dir / f"{safe_name}.{fmt}"), "format": fmt}, "effect": f"Export {safe_name}.{fmt}"})
 
         if not raw_steps:

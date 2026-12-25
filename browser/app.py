@@ -137,7 +137,6 @@ def _render_topbar_html(core) -> str:
     vram_label = f"Used {used_gb}/{total_gb} GB • {free_gb} free" if total_gb else "CPU"
     ds_pill = "<span class='m-pill ok'><span class='dot-live'></span>Hunyuan3D-2.1</span>" if (ds["shape_checkpoint"] and gpu.get("cuda_available")) else "<span class='m-pill warn'>Hunyuan3D-2.1</span>"
     bl_pill = "<span class='m-pill ok'><span class='dot-live'></span>Blender 5.1</span>" if bl["bridge_connected"] else "<span class='m-pill'>Blender 5.1</span>"
-    ue_pill = "<span class='m-pill ok'><span class='dot-live'></span>Unreal Engine 5.8</span>"
     return (
         "<div class='studio-topbar'>"
         "<div class='studio-brand'>"
@@ -147,7 +146,7 @@ def _render_topbar_html(core) -> str:
         "<span class='studio-meta'>3D Creation &amp; Blender 5.1 Automation</span>"
         "</div>"
         "<div class='studio-pills'>"
-        f"{ds_pill}{bl_pill}{ue_pill}"
+        f"{ds_pill}{bl_pill}"
         f"<span class='m-pill'>{_esc(gpu_label)} ({_esc(vram_label)})</span>"
         f"<span class='m-pill'>RAM {_esc(mem['ram_available_gb'])}/{_esc(mem['ram_total_gb'])} GB</span>"
         "</div></div>"
@@ -285,7 +284,7 @@ def build_gradio_interface():
                     "**RED AI 3D Maker Assistant ready.**\n"
                     "Describe a 3D model (`Create a futuristic military armored vehicle`), upload a reference image, "
                     "ask me to refine (`Make this object more detailed`, `Apply dark carbon fiber PBR material`), "
-                    "audit geometry (`Inspect this mesh`), control **Blender 5.1**, or prepare for **Unreal Engine 5.8**."
+                    "audit geometry (`Inspect this mesh`), or control **Blender 5.1**."
                 ),
             }
         ]
@@ -316,7 +315,6 @@ def build_gradio_interface():
             mesh = (
                 gen.get("glb_path")
                 or gen.get("mesh_path")
-                or (res.get("unreal_export") or {}).get("exports", {}).get("glb")
                 or core.understanding.context.active_mesh_path
             )
             ref_preview = gen.get("reference_image") or plan["resolved_inputs"].get("image_path")
@@ -344,7 +342,7 @@ def build_gradio_interface():
                 _render_topbar_html(core),
                 gr.update(value=sugg[0] or "Inspect active mesh", visible=True),
                 gr.update(value=sugg[1] or "Apply military armor PBR material", visible=True),
-                gr.update(value=sugg[2] or "Prepare this model for Unreal Engine 5.8", visible=True),
+                gr.update(value=sugg[2] or "Inspect active mesh", visible=True),
             )
         except Exception as exc:
             raise gr.Error(f"{type(exc).__name__}: {exc}")
@@ -479,7 +477,7 @@ def build_gradio_interface():
             raise gr.Error(f"{type(exc).__name__}: {exc}")
 
     def _run_full_pipeline(prompt: str, image_file, mesh_file, allow_fallback: bool,
-                           do_material: bool, do_optimize: bool, do_unreal: bool,
+                           do_material: bool, do_optimize: bool,
                            target_faces: int, texture_res: int):
         image_target = _resolve_file(image_file)
         mesh_target = _resolve_file(mesh_file)
@@ -492,7 +490,6 @@ def build_gradio_interface():
                 apply_material=bool(do_material),
                 optimize_mesh=bool(do_optimize),
                 target_faces=int(target_faces),
-                prepare_unreal=bool(do_unreal),
                 texture_resolution=int(texture_res),
             )
             card = _render_result_card(
@@ -501,7 +498,6 @@ def build_gradio_interface():
                     ("Status", res["status"]),
                     ("Final GLB", Path(res["final_mesh"]).name),
                     ("Stages", ", ".join(res["stages"].keys())),
-                    ("Unreal", "Prepared" if "unreal_export" in res["stages"] else "Skipped"),
                 ],
                 note="This builds the requested artifacts; live GPU/Blender execution is verified separately.",
             )
@@ -721,25 +717,6 @@ def build_gradio_interface():
         except Exception as exc:
             raise gr.Error(f"{type(exc).__name__}: {exc}")
 
-    def _unreal_prep(mesh_file, name: str, cm_scale: bool):
-        target = _resolve_file(mesh_file) or core.understanding.context.active_mesh_path
-        if not target:
-            raise gr.Error("Generate or select a 3D model first.")
-        try:
-            res = core.unreal_exporter.prepare_asset(mesh_path=target, asset_name=name or None, scale_to_centimeters=bool(cm_scale))
-            card = _render_result_card(
-                "Unreal Engine 5.8 Export",
-                [
-                    ("Asset", res["asset_name"]),
-                    ("UE Scale", f"{res['scale_recommendation']['ue_import_uniform_scale']}x"),
-                    ("GLB", Path(res["exports"]["glb"]).name),
-                    ("FBX", "Exported" if res["exports"]["fbx"]["exported"] else "Use GLB or Blender"),
-                ],
-                note=f"Saved under {res['export_root']}",
-            )
-            return res["exports"]["glb"], card, json.dumps(res, indent=2)
-        except Exception as exc:
-            raise gr.Error(f"{type(exc).__name__}: {exc}")
 
     def _apply_material(mesh_file, preset: str, prompt: str, res_px: int, ref_image, project_img_colors: bool):
         target = _resolve_file(mesh_file) or core.understanding.context.active_mesh_path
@@ -867,7 +844,7 @@ def build_gradio_interface():
         except RedAIError as exc:
             raise gr.Error(str(exc))
 
-    def _save_settings(steps, guidance, octree, flashvdm, rembg, max_faces, pbr_res, ue_scale, blender_exe):
+    def _save_settings(steps, guidance, octree, flashvdm, rembg, max_faces, pbr_res, blender_exe):
         core.config.set("generation.default_steps", int(steps))
         core.config.set("generation.default_guidance", float(guidance))
         core.config.set("generation.default_octree_resolution", int(octree))
@@ -875,7 +852,6 @@ def build_gradio_interface():
         core.config.set("generation.enable_background_removal", bool(rembg))
         core.config.set("geometry.target_max_faces", int(max_faces))
         core.config.set("materials.default_texture_resolution", int(pbr_res))
-        core.config.set("unreal.unit_scale_cm", float(ue_scale))
         core.config.set("blender.executable_path", str(blender_exe or "").strip())
         saved_path = core.config.save_user_config()
         card = _render_result_card(
@@ -1051,10 +1027,6 @@ def build_gradio_interface():
                             p_opt = gr.Checkbox(value=False, label="Decimate / Optimize")
                             p_faces = gr.Number(value=25000, label="Target Faces")
                         p_btn = gr.Button("Repair Geometry & Unwrap UVs", variant="primary")
-                        with gr.Row():
-                            ue_name = gr.Textbox(label="UE 5.8 Name", placeholder="SM_Asset")
-                            ue_cm = gr.Checkbox(value=False, label="Scale 100x (cm)")
-                        ue_btn = gr.Button("Prepare Unreal 5.8 Export")
                         p_card = gr.HTML()
                         p_dl = _file_box("Download Asset", height=90, interactive=False)
                     with gr.Column(scale=2):
@@ -1062,7 +1034,6 @@ def build_gradio_interface():
                 with gr.Accordion("Technical Report", open=False):
                     p_report = gr.Code(label="Report JSON", language="json")
                 p_btn.click(_process_mesh, [p_file, p_opt, p_faces], [p_model, p_dl, p_card, p_report])
-                ue_btn.click(_unreal_prep, [p_file, ue_name, ue_cm], [p_dl, p_card, p_report])
 
             with gr.Tab("Materials", id="materials"):
                 with gr.Row():
@@ -1123,12 +1094,12 @@ def build_gradio_interface():
             with gr.Tab("Blender Control", id="blender"):
                 with gr.Row():
                     with gr.Column(scale=1):
-                        b_prompt = gr.Textbox(label="Blender 5.1 Instruction", placeholder="Rig biped armature + turntable 120 frames / Bake AO + Normal / HOps bevel / Unreal FBX")
+                        b_prompt = gr.Textbox(label="Blender 5.1 Instruction", placeholder="Rig biped armature + turntable 120 frames / Bake AO + Normal / HOps bevel / Export FBX or GLB")
                         with gr.Row():
                             b_q1 = gr.Button("HOps + BoxCutter")
                             b_q2 = gr.Button("Bake AO + Normal")
                             b_q3 = gr.Button("Rig + Turntable")
-                            b_q4 = gr.Button("Unreal FBX")
+                            b_q4 = gr.Button("Export FBX")
                         b_live = gr.Checkbox(value=False, label="Execute on Live Blender 5.1 Bridge")
                         b_conf = gr.Checkbox(value=False, label="Confirm Destructive Operations")
                         b_btn = gr.Button("Run Blender Action", variant="primary")
@@ -1140,7 +1111,7 @@ def build_gradio_interface():
                 b_q1.click(lambda: "Cut 3 vents on front with boxcutter, hard ops bevel width 0.02, unwrap UVs", outputs=[b_prompt])
                 b_q2.click(lambda: "Unwrap UVs, bake AO and normal textures 1024px", outputs=[b_prompt])
                 b_q3.click(lambda: "Add biped rig armature, animate turntable 120 frames, add camera and studio lighting", outputs=[b_prompt])
-                b_q4.click(lambda: "Prepare this asset for Unreal Engine", outputs=[b_prompt])
+                b_q4.click(lambda: "Export selected asset as FBX", outputs=[b_prompt])
                 b_btn.click(_blender_run, [b_prompt, b_live, b_conf], [b_cards, b_dl, b_out])
 
             with gr.Tab("Settings"):
@@ -1154,7 +1125,6 @@ def build_gradio_interface():
                     with gr.Column(scale=1):
                         s_faces = gr.Number(value=int(core.config.get("geometry.target_max_faces", 100000)), label="Target Max Faces")
                         s_pbr_res = gr.Radio([512, 1024, 2048], value=int(core.config.get("materials.default_texture_resolution", 1024)), label="Default Texture Resolution")
-                        s_ue_scale = gr.Number(value=float(core.config.get("unreal.unit_scale_cm", 100.0)), label="Unreal Unit Scale (cm)")
                         s_blender_exe = gr.Textbox(value=str(core.config.get("blender.executable_path", "") or ""), label="Blender 5.1 Path")
                 with gr.Row():
                     s_save_btn = gr.Button("Save Settings", variant="primary")
@@ -1165,13 +1135,13 @@ def build_gradio_interface():
                     s_out = gr.Code(label="Active Config", language="json", value=json.dumps(core.config.to_dict(), indent=2))
                 s_save_btn.click(
                     _save_settings,
-                    [s_steps, s_guidance, s_octree, s_flash, s_rembg, s_faces, s_pbr_res, s_ue_scale, s_blender_exe],
+                    [s_steps, s_guidance, s_octree, s_flash, s_rembg, s_faces, s_pbr_res, s_blender_exe],
                     [s_card, s_out, hero_banner],
                 )
                 s_bkp_btn.click(_create_backup, outputs=[s_bkp_file, s_card])
 
             with gr.Tab("Complete Pipeline", id="pipeline"):
-                gr.Markdown("Run the full asset path from prompt, reference image, or existing mesh through geometry, PBR, optimization, and Unreal preparation.")
+                gr.Markdown("Run the full asset path from prompt, reference image, or existing mesh through geometry repair, UVs, PBR materials, and optimization.")
                 with gr.Row():
                     with gr.Column(scale=2):
                         p_prompt = gr.Textbox(label="Asset description", lines=3, placeholder="Describe the asset to create, or leave blank when using an image or mesh.")
@@ -1181,7 +1151,6 @@ def build_gradio_interface():
                     with gr.Column(scale=1):
                         p_material = gr.Checkbox(value=True, label="Generate PBR materials")
                         p_optimize = gr.Checkbox(value=True, label="Optimize mesh")
-                        p_unreal = gr.Checkbox(value=True, label="Prepare Unreal Engine 5.8 bundle")
                         p_faces = gr.Number(value=100000, precision=0, label="Target face count")
                         p_texture_res = gr.Radio([256, 512, 1024, 2048], value=512, label="Texture resolution")
                 p_run = gr.Button("Run Complete RED AI Pipeline", variant="primary")
@@ -1192,7 +1161,7 @@ def build_gradio_interface():
                     p_report = gr.Code(label="Pipeline JSON", language="json")
                 p_run.click(
                     _run_full_pipeline,
-                    [p_prompt, p_image, p_mesh, p_fallback, p_material, p_optimize, p_unreal, p_faces, p_texture_res],
+                    [p_prompt, p_image, p_mesh, p_fallback, p_material, p_optimize, p_faces, p_texture_res],
                     [p_file, p_preview, p_card, p_report],
                 )
 

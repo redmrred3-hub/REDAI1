@@ -65,7 +65,6 @@ class RedAICore:
         self._animation_retargeting = None
         self._blender_intelligence = None
         self._blender_controller = None
-        self._unreal_exporter = None
         self._library = None
         self._storage = None
 
@@ -189,13 +188,6 @@ class RedAICore:
             self._blender_controller = BlenderController(self)
         return self._blender_controller
 
-    @property
-    def unreal_exporter(self):
-        if self._unreal_exporter is None:
-            from exports.unreal_exporter import UnrealExporter
-
-            self._unreal_exporter = UnrealExporter(self)
-        return self._unreal_exporter
 
     @property
     def library(self):
@@ -227,7 +219,6 @@ class RedAICore:
             "rigging": self._rigging is not None,
             "blender_intelligence": self._blender_intelligence is not None,
             "blender_controller": self._blender_controller is not None,
-            "unreal_exporter": self._unreal_exporter is not None,
             "library": self._library is not None,
             "storage": self._storage is not None,
         }
@@ -235,20 +226,18 @@ class RedAICore:
 
     def _inspect_mesh_bundle(self, mesh_path: Optional[str]) -> Dict[str, Any]:
         if not mesh_path or not Path(mesh_path).is_file():
-            return {"mesh_path": mesh_path, "geometry": None, "ue_readiness": "No mesh loaded"}
+            return {"mesh_path": mesh_path, "geometry": None, "mesh_readiness": "No mesh loaded"}
         stats = self.geometry.inspect(mesh_path)
         extents = stats.get("extents_m") or [0.0, 0.0, 0.0]
         max_dim = max(extents) if extents else 0.0
-        ue_notes = []
+        notes = []
         if not stats.get("has_uvs"):
-            ue_notes.append("Missing UVs (run Repair & Unwrap UVs)")
-        if max_dim < 0.05:
-            ue_notes.append("Small scale (<5cm) — enable 100x cm scaling for UE 5.8")
-        if stats.get("triangles", 0) > int(self.config.get("unreal.max_recommended_triangles", 250000)):
-            ue_notes.append("Exceeds 250k budget — enable Nanite or decimate")
-        if not ue_notes:
-            ue_notes.append("Ready for Blender 5.1 / Unreal Engine 5.8 export (100x scale recommended)")
-        return {"mesh_path": str(mesh_path), "geometry": stats, "ue_readiness": "; ".join(ue_notes)}
+            notes.append("UV coordinates are missing; run geometry repair and UV unwrap.")
+        if stats.get("triangles", 0) <= 0:
+            notes.append("Mesh has no valid triangles.")
+        if not notes:
+            notes.append("Mesh is ready for standard GLB, FBX, OBJ, or STL export.")
+        return {"mesh_path": str(mesh_path), "geometry": stats, "mesh_readiness": "; ".join(notes)}
 
     def execute_command(
         self,
@@ -329,11 +318,6 @@ class RedAICore:
                     confirm_destructive=confirm_destructive,
                     local_mesh_path=resolved_mesh,
                 )
-        elif task_type == "unreal_export" and resolved_mesh:
-            result["unreal_export"] = self.unreal_exporter.prepare_asset(
-                mesh_path=resolved_mesh,
-                asset_name=params.get("asset_name"),
-            )
         elif task_type == "inspect_asset":
             result["inspection"] = self._inspect_mesh_bundle(resolved_mesh)
         elif task_type == "assistant_advice":
@@ -341,7 +325,7 @@ class RedAICore:
         else:
             result["note"] = "Analyzed request; provide a prompt description, upload an image, or generate a base mesh first."
 
-        # Chain secondary stages requested in compound instructions (e.g. create -> apply/bake material -> rig/animate -> export Unreal)
+        # Chain secondary stages requested in compound instructions (e.g. create -> geometry -> materials -> Blender operations)
         for sec in secondary:
             if not current_mesh or not Path(str(current_mesh)).is_file():
                 break
@@ -379,13 +363,6 @@ class RedAICore:
                         confirm_destructive=confirm_destructive,
                         local_mesh_path=current_mesh,
                     )
-            elif sec == "unreal_export" and "unreal_export" not in result:
-                ue = self.unreal_exporter.prepare_asset(
-                    mesh_path=current_mesh,
-                    asset_name=params.get("asset_name"),
-                )
-                result["unreal_export"] = ue
-
         if current_mesh and Path(str(current_mesh)).is_file():
             self.understanding.context.active_mesh_path = str(current_mesh)
 
@@ -515,7 +492,7 @@ class RedAICore:
         self.animation.create_layer("generated_preview", clip_id, weight=1.0)
 
         clip_path = out_dir / f"{self.files.sanitize_filename(clip.name, fallback='animation')}.json"
-        clip_payload = self.animation_baking.export_for_engine(clip, format="unreal")
+        clip_payload = self.animation_baking.export_for_engine(clip, format="gltf")
         import json
         clip_path.write_text(json.dumps(clip_payload, indent=2), encoding="utf-8")
 
@@ -587,11 +564,10 @@ class RedAICore:
         apply_material: bool = True,
         optimize_mesh: bool = True,
         target_faces: Optional[int] = None,
-        prepare_unreal: bool = True,
         texture_resolution: int = 512,
         steps: int = 25,
     ) -> Dict[str, Any]:
-        """Run the complete asset path: generation/import -> repair/UV -> PBR -> optimization -> UE bundle."""
+        """Run generation/import -> geometry repair/UV -> PBR materials -> optional optimization."""
         stages: Dict[str, Any] = {}
         current = Path(mesh_path).expanduser() if mesh_path else None
 
@@ -648,14 +624,6 @@ class RedAICore:
             )
             stages["optimization"] = optimization
             current = Path(optimization["output"])
-
-        if prepare_unreal:
-            ue = self.unreal_exporter.prepare_asset(
-                mesh_path=current,
-                asset_name=Path(current).stem,
-                apply_pbr_if_untextured=not apply_material,
-            )
-            stages["unreal_export"] = ue
 
         result = {
             "status": "pipeline_artifacts_created",

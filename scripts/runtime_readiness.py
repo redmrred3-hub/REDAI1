@@ -2,7 +2,7 @@
 
 This command inspects configured paths and optional runtime dependencies. It does
 not download weights, initialize model pipelines, generate meshes, launch Blender,
-or open Unreal Editor.
+or launch external applications.
 """
 from __future__ import annotations
 
@@ -109,19 +109,12 @@ def build_report() -> dict[str, Any]:
             "bridge_checked": False,
             "note": "The audit does not launch Blender or probe its control socket.",
         },
-        "unreal": {
-            "target_version": str(cfg.get("unreal.target_version", "5.8")),
-            "exporter_module_available": _module_available("exports.unreal_exporter"),
-            "editor_checked": False,
-            "note": "The audit does not launch Unreal Editor or import assets.",
-        },
         "safety": {
             "weights_downloaded": False,
             "model_pipeline_loaded": False,
             "inference_run": False,
             "mesh_generated": False,
             "blender_launched": False,
-            "unreal_launched": False,
         },
     }
     return report
@@ -148,7 +141,6 @@ def main() -> int:
             print(f"  {'OK' if item['is_file'] else 'MISSING'}  {name}: {item['path']}")
         print(f"CUDA: {'AVAILABLE' if report['runtime']['cuda_available'] else 'NOT AVAILABLE'}")
         print(f"Blender executable: {'FOUND' if report['blender']['executable_available'] else 'NOT CONFIGURED / NOT FOUND'}")
-        print(f"Unreal exporter module: {'AVAILABLE' if report['unreal']['exporter_module_available'] else 'MISSING'}")
         print("Safety: no weights downloaded, no inference, no mesh generation, no applications launched.")
     return 0 if report["hunyuan"]["required_shape_assets_ready"] else 1
 

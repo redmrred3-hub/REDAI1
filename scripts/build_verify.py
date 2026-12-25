@@ -15,7 +15,7 @@ REQUIRED_FILES = (
     "browser/app.py", "browser/server.py", "core/core.py", "config/__init__.py",
     "engines/image_to_3d/hunyuan_adapter.py", "engines/text_to_3d/pipeline.py",
     "engines/geometry/processor.py", "engines/texture/engine.py",
-    "blender/communication/bridge_server.py", "exports/unreal_exporter.py",
+    "blender/communication/bridge_server.py", "exports/__init__.py",
     "scripts/kaggle_setup.py", "scripts/runtime_readiness.py",
 )
 REQUIRED_SYMBOLS = {
@@ -95,7 +95,7 @@ def main() -> int:
     print(f"Required subsystem entrypoints: PASS ({len(REQUIRED_FILES)} files)")
     print("Dependency manifests: PASS")
     print("Model inference/generation: NOT RUN")
-    print("Blender/Unreal runtime: NOT STARTED")
+    print("Blender runtime: NOT STARTED")
     if args.build_studio:
         try:
             build_studio_without_launch()
