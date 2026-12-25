@@ -40,8 +40,10 @@ def test_kaggle_gpu_notebook_is_valid_and_non_destructive():
     )
     assert "torch.cuda.is_available()" in source
     assert "kaggle_text_to_3d_smoke_test.py" in source
-    assert "allow_procedural_fallback=False" in source
-    assert "text_to_image_to_3d" in source\n    launcher = (ROOT / "scripts" / "kaggle_text_to_3d_smoke_test.py").read_text(encoding="utf-8")\n    assert "allow_procedural_fallback=False" in launcher\n    assert "default_num_chunks" in launcher
+    assert "text_to_image_to_3d" in source
+    launcher = (ROOT / "scripts" / "kaggle_text_to_3d_smoke_test.py").read_text(encoding="utf-8")
+    assert "allow_procedural_fallback=False" in launcher
+    assert "default_num_chunks" in launcher
     assert "git reset --hard" not in source
     assert "git clean -fd" not in source
     assert "pip install" not in source
