@@ -1,0 +1,62 @@
+# Character Studio and AI Motion Integration
+
+RED AI's Character & Motion Studio tab connects two optional upstream tools:
+
+- Humanoit: browser-based character authoring for body/face shaping, hair, clothing, posing and export.
+- kimodo.cpp: prompt-driven human/robot skeleton motion generation through a C++/GGML runtime.
+
+They complement Hunyuan3D-2.1 and the existing RED AI animation engine.
+
+## Intended workflow
+
+1. Create or import character geometry with RED AI/Hunyuan3D.
+2. Edit the character in Humanoit. Save its editable .humanoit project and export a rigged GLB.
+3. Generate motion with kimodo.cpp and export its skeleton-animation GLB.
+4. Upload both GLBs in RED AI's Character & Motion Studio.
+5. RED AI imports the Kimodo skeleton animation, extracts the Humanoit skin hierarchy, creates a humanoid bone map, and registers the retargeted clips in its animation engine.
+6. Use the existing Blender baking/export stage to bind and bake the final skinned character animation for Unreal Engine 5.8.
+
+## Humanoit setup
+
+Upstream: https://github.com/azakhary/humanoit
+
+Humanoit requires Node.js 22.12 or newer. Clone the upstream repository yourself, then follow its local setup instructions. Its setup flow asks where to store character assets and presents publisher terms; complete that interactively after reviewing and accepting the terms. RED AI does not clone the repository, run setup, or download character packs.
+
+Configure the existing repository path and editor URL in the Character & Motion Studio tab. The launcher is enabled only on a local workstation after it detects the repository, npm dependencies, .env.local, and supported Node version.
+
+The original code is MIT-licensed, but third-party assets and packages can have separate terms. Review Humanoit's LICENSES.md and the terms for every asset used.
+
+Default repository path: third_party/Humanoit
+
+## kimodo.cpp setup
+
+Upstream: https://github.com/localai-org/kimodo.cpp
+
+The project is an Apache-2.0 C++/GGML port of NVIDIA Kimodo. Follow its README for C++23, CMake, Ninja, Go, GGML submodule and model setup. Configure the existing checkout and GGUF model directory in the Character & Motion Studio tab. RED AI checks for Go, the Go demo, a motion GGUF and tokenizer.gguf before enabling launch.
+
+Default repository path: third_party/kimodo.cpp
+Default model directory: third_party/kimodo.cpp/models
+
+Hardware note: Kimodo's text encoder is large. The upstream README describes approximately 17 GB VRAM for a fully GPU-resident Python workflow. The C++ port supports CPU/Vulkan execution, but CPU mode still needs substantial system RAM and several GB of disk. An 8 GB workstation should not be assumed capable of running the complete model comfortably; use a suitably provisioned cloud runtime for heavy inference.
+
+## Motion import and retargeting
+
+The Kimodo importer reads the GLB 2.0 container and animation accessors directly. It validates buffer bounds, accessor dimensions, node references, keyframe ordering and supported interpolation. It currently supports LINEAR and STEP translation/rotation channels. CUBICSPLINE and sparse accessors fail closed rather than being silently misread.
+
+The importer samples channels at the selected RED AI frame rate, preserves local quaternion rotations and root translation, and creates RED AI Skeleton/AnimationClip objects. The retargeter uses the existing humanoid bone-map rules and refuses to proceed when fewer than five joints can be mapped automatically. Skeleton naming differences may require a future explicit mapping profile.
+
+The resulting clip is registered in RED AI's animation engine. This is not yet a final skinned GLB export: the existing Blender baking/export stage remains necessary to bake the clip onto the target character mesh and preserve the skin.
+
+## Important skeleton and licensing limitations
+
+- kimodo.cpp currently exports a skeleton animation hierarchy without the skinned character mesh. Retarget it onto a Humanoit character rig before treating it as an animated character.
+- Kimodo has several skeleton variants, including compact SOMA, SMPL-X and Unitree G1. The importer reads actual node counts and does not assume one fixed joint count.
+- The compact SOMA native output is not the same as NVIDIA's expanded 77-joint presentation skeleton.
+- The SMPL-X RP checkpoint is restricted to internal non-production research. Do not use it for commercial production. Review the exact model card and license before selecting any checkpoint.
+- The C++ source license does not replace model-weight, text-encoder, dataset or third-party asset licenses.
+
+## Runtime and network behavior
+
+The launchers start only local web servers. They do not generate characters or motions automatically and do not run final project tests. Humanoit uses port 5848; kimodo.cpp uses port 8094.
+
+On Kaggle, 127.0.0.1 refers to the remote notebook machine, not the user's Windows PC. A separately exposed or forwarded port is required to reach either service from an external browser. RED AI does not create public tunnels.
