@@ -10,11 +10,11 @@ They complement Hunyuan3D-2.1 and the existing RED AI animation engine.
 ## Intended workflow
 
 1. Create or import character geometry with RED AI/Hunyuan3D.
-2. Edit the character in Humanoit. Save its editable .humanoit project and export a rigged GLB.
-3. Generate motion with kimodo.cpp and export its skeleton-animation GLB.
-4. Upload both GLBs in RED AI's Character & Motion Studio.
-5. RED AI imports the Kimodo skeleton animation, extracts the Humanoit skin hierarchy, creates a humanoid bone map, and registers the retargeted clips in its animation engine.
-6. Use the existing Blender baking/export stage to bind and bake the final skinned character animation for Unreal Engine 5.8.
+2. Edit the character in Humanoit and save its editable .humanoit project. For retargeting, use **Pose → Rigging → Build rig → Export animation rig** to export a neutral, skinned GLB. The posed Rigged model export is suitable for static/current-pose use; the Animation rig export is the preferred retargeting input.
+3. Generate motion with kimodo.cpp and download its `animation.glb` output from the motion gallery.
+4. Upload the Humanoit Animation rig GLB and Kimodo skeleton-animation GLB in RED AI's Character & Motion Studio.
+5. RED AI validates the character skin/joint references, imports Kimodo channels, applies exact-name and conservative humanoid alias mapping, and registers retargeted clips in its animation engine.
+6. Use the existing Blender baking/export stage to bake the clip onto the target skinned mesh and produce the final animated GLB/FBX for Unreal Engine 5.8.
 
 ## Humanoit setup
 
@@ -43,7 +43,7 @@ Hardware note: Kimodo's text encoder is large. The upstream README describes app
 
 The Kimodo importer reads the GLB 2.0 container and animation accessors directly. It validates buffer bounds, accessor dimensions, node references, keyframe ordering and supported interpolation. It currently supports LINEAR and STEP translation/rotation channels. CUBICSPLINE and sparse accessors fail closed rather than being silently misread.
 
-The importer samples channels at the selected RED AI frame rate, preserves local quaternion rotations and root translation, and creates RED AI Skeleton/AnimationClip objects. The retargeter uses the existing humanoid bone-map rules and refuses to proceed when fewer than five joints can be mapped automatically. Skeleton naming differences may require a future explicit mapping profile.
+The importer samples channels at the selected RED AI frame rate, preserves local quaternion rotations and root translation, and creates RED AI Skeleton/AnimationClip objects. The retargeter first uses the existing humanoid bone-map rules, then tries conservative aliases for common pelvis/hip, spine, collar/shoulder, elbow/wrist and leg naming conventions. It refuses to proceed when fewer than five joints can be mapped. This is a best-effort mapping foundation, not a universal retargeter: different proportions, joint orientations, rest poses, twist bones and unusual skeleton layouts may require a manually authored mapping profile and per-character calibration.
 
 The resulting clip is registered in RED AI's animation engine. This is not yet a final skinned GLB export: the existing Blender baking/export stage remains necessary to bake the clip onto the target character mesh and preserve the skin.
 
