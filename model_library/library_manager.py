@@ -232,6 +232,34 @@ class ModelLibraryManager:
         item["export_history"] = [dict(e) for e in exports]
         return item
 
+    def verify_asset(self, asset_id: str) -> Dict[str, Any]:
+        """Verify that a catalogued mesh still exists and matches its recorded SHA-256."""
+        item = self.get_asset(asset_id)
+        if item is None:
+            return {"asset_id": asset_id, "exists": False, "valid": False, "reason": "Asset is not in the catalog."}
+        mesh_path = Path(item["mesh_path"])
+        if not mesh_path.is_file():
+            return {"asset_id": asset_id, "exists": False, "valid": False, "mesh_path": str(mesh_path), "reason": "Mesh file is missing."}
+        actual_hash = self.core.files.sha256(mesh_path)
+        expected_hash = str((item.get("metadata") or {}).get("sha256") or "")
+        actual_size = mesh_path.stat().st_size
+        expected_size = int((item.get("metadata") or {}).get("size_bytes") or 0)
+        hash_matches = bool(expected_hash) and actual_hash == expected_hash
+        size_matches = expected_size == actual_size
+        return {
+            "asset_id": asset_id,
+            "exists": True,
+            "valid": hash_matches and size_matches,
+            "mesh_path": str(mesh_path),
+            "sha256_matches": hash_matches,
+            "size_matches": size_matches,
+            "actual_sha256": actual_hash,
+            "expected_sha256": expected_hash,
+            "actual_size_bytes": actual_size,
+            "expected_size_bytes": expected_size,
+            "reason": "Asset integrity verified." if hash_matches and size_matches else "Mesh content differs from the catalogued integrity record.",
+        }
+
     def delete_asset(self, asset_id: str) -> bool:
         item = self.get_asset(asset_id)
         if not item:
