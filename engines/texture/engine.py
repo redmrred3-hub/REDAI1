@@ -384,92 +384,48 @@ class MaterialTextureEngine:
         image_path: Optional[Path | str] = None,
         output_path: Optional[Path | str] = None,
     ) -> Dict[str, Any]:
-        """Full workflow: mesh → (optional bridge) → material → export textured GLB."""
-        out_glb = Path(output_path) if output_path else (self.core.config.path("exports_dir") / f"{Path(mesh_path).stem}_textured.glb")
+        """Export a textured GLB through the canonical material pipeline.
 
-        # Try bridge-based full workflow first
-        if self._blender_controller is not None:
-            try:
-                # 1. Create PBR material via bridge
-                mat_op = {
-                    "action": "create_pbr_material",
-                    "params": {
-                        "preset": preset or "brushed_steel",
-                        "project_image_colors": image_path is not None,
-                    },
-                }
-                # Embed mesh_path in params for the bridge
-                mat_op["params"]["mesh_path"] = str(mesh_path)
-                mat_result = self._validate_and_submit_texture_op(mat_op)
+        apply_material owns preset selection, UV generation, optional reference
+        image projection, PBR map generation, and the optional Hunyuan Paint
+        path. Keeping one implementation prevents the export API from drifting
+        from the main material workflow.
+        """
+        source = Path(mesh_path).expanduser()
+        if not source.is_file():
+            raise FileNotFoundError(f"Mesh not found: {source}")
 
-                # 2. Export the resulting textured mesh
-                # The bridge may have already written a textured GLB; if not, use procedural fallback
-                if Path(mat_result.get("mesh_path", "")).is_file():
-                    # Copy/rename to output location
-                    out = Path(out_glb)
-                    import shutil
-                    out.parent.mkdir(parents=True, exist_ok=True)
-                    import shutil
-                    if Path(mat_result["mesh_path"]).suffix.lower() == ".glb":
-                        shutil.copy2(Path(mat_result["mesh_path"]), out)
-                    else:
-                        # Convert via existing pipeline
-                        from core.geometry import GeometryEngine
-                        geom = self.core.geometry
-                        mesh = geom.load_mesh(Path(mesh_path))
-                        # ... [use existing export pipeline]
-                        from engines.texture.pbr_generator import pack_pbr_glb as _pack
-                        # ... simplified: just return bridge result
-                        return mat_result
-                # Fall through to procedural if bridge didn't produce GLB
-            except Exception as be:
-                log.warning("Bridge GLB export failed (%s); falling back.", be)
+        destination = (
+            Path(output_path).expanduser()
+            if output_path is not None
+            else self.core.config.path("exports_dir") / f"{source.stem}_textured.glb"
+        )
+        destination.parent.mkdir(parents=True, exist_ok=True)
 
-        # Procedural fallback (existing pipeline)
-        try:
-            from core.geometry import GeometryEngine
-            from engines.texture.pbr_generator import (
-                MATERIAL_PRESETS as _MP,
-                modulate_preset as _mod,
-                generate_pbr_texture_maps as _gen_maps,
-                pack_pbr_glb as _pack,
+        result = self.apply_material(
+            mesh_path=source,
+            prompt=prompt,
+            preset=preset,
+            image_path=image_path,
+            output_path=destination,
+            project_image_colors=bool(image_path),
+            use_blender_bridge=False,
+        )
+        final_path = Path(result.get("glb_path") or result.get("mesh_path") or destination)
+        if not final_path.is_file() or final_path.stat().st_size < 256:
+            raise GenerationError(
+                f"Material pipeline did not produce a valid GLB at {final_path}",
+                code="TEXTURE_GLB_MISSING",
             )
-            mesh = self.core.geometry.load_mesh(Path(mesh_path))
-            chosen_preset = resolve_preset_name(prompt=prompt, explicit_preset=preset)
-            preset = _mod(preset, prompt=prompt) if _mod else _MP.get("brushed_steel")
-            tex_dir = Path(out_glb).parent / f"{Path(out_glb).stem}_textures"
-            tex_dir.mkdir(parents=True, exist_ok=True)
-            baked_guides = None
-            try:
-                baked = self.core.geometry.bake_vertex_ao_and_curvature(mesh)
-                baked_guides = bake_mesh_uv_guides(mesh, baked["vertex_ao"], baked["vertex_curvature"], resolution=512)
-            except Exception:
-                log.debug("AO/curvature bake skipped in export.")
-            generated_maps = _gen_maps(
-                chosen_preset,
-                tex_dir,
-                resolution=512,
-                prompt=prompt,
-                baked_guides=baked_guides,
-            )
-            out_glb = _pack.pack_pbr_glb(
-                mesh=mesh,
-                maps=generated_maps["maps"],
-                output_glb=out_glb,
-                material_name=f"M_{chosen_preset}",
-            )
-            self.core.understanding.context.active_mesh_path = str(out_glb)
-            return {
-                "engine": "RED_AI_PBR_Engine",
-                "paint_used": False,
-                "baked_ao_curvature": baked_guides is not None,
-                "preset": chosen_preset,
-                "texture_maps": generated_maps["maps"],
-                "texture_resolution": 512,
-                "mesh_path": str(out_glb),
-                "glb_path": str(out_glb),
-                "size_bytes": out_glb.stat().st_size,
-            }
-        except Exception as exc:
-            log.error("Full textured GLB export failed: %s", exc)
-            raise GenerationError(f"Textured GLB export failed: {exc}", code="TEXTURE_GLB_FAILED") from exc
+        if final_path.resolve() != destination.resolve():
+            import shutil
+            shutil.copy2(final_path, destination)
+            final_path = destination
+
+        result.update({
+            "glb_path": str(final_path),
+            "mesh_path": str(final_path),
+            "size_bytes": final_path.stat().st_size,
+        })
+        self.core.understanding.context.active_mesh_path = str(final_path)
+        return result

@@ -315,3 +315,53 @@ def test_text_to_image_model_is_unloaded_when_prompt_preparation_fails(isolated_
     unload_mock.assert_called_once_with(isolated_core.text_to_3d.T2I_MODEL_NAME)
     clear_mock.assert_called_once()
 
+
+def test_export_textured_glb_uses_canonical_material_pipeline(isolated_core, tmp_path):
+    source = tmp_path / "source.glb"
+    source.write_bytes(b"source mesh")
+    destination = tmp_path / "final.glb"
+    destination.write_bytes(b"\x00" * 512)
+    expected = {
+        "engine": "RED_AI_PBR_Engine",
+        "preset": "brushed_steel",
+        "glb_path": str(destination),
+        "mesh_path": str(destination),
+        "texture_maps": {},
+    }
+    with patch.object(isolated_core.texture, "apply_material", return_value=expected) as apply:
+        result = isolated_core.texture.export_textured_glb(
+            mesh_path=source,
+            prompt="red brushed steel",
+            preset="brushed_steel",
+            output_path=destination,
+        )
+
+    apply.assert_called_once_with(
+        mesh_path=source,
+        prompt="red brushed steel",
+        preset="brushed_steel",
+        image_path=None,
+        output_path=destination,
+        project_image_colors=False,
+        use_blender_bridge=False,
+    )
+    assert result["glb_path"] == str(destination)
+    assert result["size_bytes"] == 512
+
+
+def test_export_textured_glb_rejects_missing_source(isolated_core, tmp_path):
+    with pytest.raises(FileNotFoundError, match="Mesh not found"):
+        isolated_core.texture.export_textured_glb(tmp_path / "missing.glb")
+
+
+def test_export_textured_glb_rejects_missing_output(isolated_core, tmp_path):
+    source = tmp_path / "source.glb"
+    source.write_bytes(b"source mesh")
+    with patch.object(
+        isolated_core.texture,
+        "apply_material",
+        return_value={"glb_path": str(tmp_path / "missing_output.glb")},
+    ):
+        with pytest.raises(GenerationError, match="did not produce a valid GLB"):
+            isolated_core.texture.export_textured_glb(source)
+
