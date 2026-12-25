@@ -565,8 +565,8 @@ class IntentUnderstandingEngine:
         tex_res = int(tr_m.group(1)) if tr_m else 1024
 
         wants_rig = bool(re.search(r"\b(?:rig|rigging|armature|skeleton)\b", low)) and "animation" not in exclusions
-        rig_preset = "biped_simple" if ("biped" in low or "robot" in low or "mech" in low) else ("turret_rig" if ("turret" in low or "tank" in low) else "spine_chain")
-        wants_anim = bool(re.search(r"\b(?:animate|turntable|wave|hover|walk|idle|recoil|pulse)\b", low)) and "animation" not in exclusions
+        rig_preset = "biped_simple" if any(k in low for k in ("biped", "robot", "mech", "humanoid", "character", "human")) else ("turret_rig" if ("turret" in low or "tank" in low) else "spine_chain")
+        wants_anim = bool(re.search(r"\b(?:animate|animation|turntable|wave|hover|walk|idle|recoil|pulse)\b", low)) and "animation" not in exclusions
         anim_type = next((k for k in ("wave", "hover", "turntable", "recoil", "pulse") if k in low), ("walk_bounce" if "walk" in low else ("idle_breathe" if "idle" in low else "turntable")))
         fm = re.search(r"\b(\d+)\s*frames?\b", low)
         fps_m = re.search(r"\b(\d+)\s*fps\b", low)
