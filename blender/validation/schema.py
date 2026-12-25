@@ -341,6 +341,7 @@ def validate_blender_operation(
             raise ValidationError("Animation clips require 1..128 named bone tracks.", code="INVALID_ANIMATION_TRACKS")
         clean_tracks = {}
         total_samples = 0
+        expected_sample_count = None
         for raw_name, raw_frames in raw_tracks.items():
             bone_name = str(raw_name).strip()
             if not bone_name or len(bone_name) > 64 or not isinstance(raw_frames, list) or not raw_frames:
@@ -349,6 +350,13 @@ def validate_blender_operation(
                 raise ValidationError(
                     f"Animation clip contains duplicate normalized bone track '{bone_name}'.",
                     code="DUPLICATE_ANIMATION_TRACK",
+                )
+            if expected_sample_count is None:
+                expected_sample_count = len(raw_frames)
+            elif len(raw_frames) != expected_sample_count:
+                raise ValidationError(
+                    "All animation tracks must contain the same number of synchronized samples.",
+                    code="ANIMATION_TRACK_LENGTH_MISMATCH",
                 )
             if len(raw_frames) > 2000:
                 raise ValidationError("An animation track cannot exceed 2000 frames.", code="ANIMATION_TOO_LONG")
@@ -372,7 +380,13 @@ def validate_blender_operation(
         params["action_name"] = str(params.get("action_name", "RED_AI_Animation"))[:64] or "RED_AI_Animation"
         params["frame_start"] = max(1, int(params.get("frame_start", 1)))
         params["fps"] = max(12, min(120, int(params.get("fps", 24))))
-        params["interpolation"] = "LINEAR" if str(params.get("interpolation", "LINEAR")).upper() == "LINEAR" else "BEZIER"
+        interpolation = str(params.get("interpolation", "LINEAR")).upper()
+        if interpolation not in {"LINEAR", "BEZIER", "CONSTANT"}:
+            raise ValidationError(
+                f"Unsupported animation interpolation '{interpolation}'.",
+                code="INVALID_ANIMATION_INTERPOLATION",
+            )
+        params["interpolation"] = interpolation
 
     elif action == "animate_object":
         preset = str(params.get("preset", "turntable")).lower()
