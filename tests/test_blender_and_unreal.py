@@ -696,3 +696,69 @@ def test_unreal_export_preserves_animated_skinned_glb(isolated_core, tmp_path, m
     assert report["animation_summary"]["has_animation"] is True
     assert report["animation_summary"]["has_skin"] is True
     assert report["material_compatibility"]["source_scene_preserved"] is True
+
+
+def test_unreal_fbx_export_requires_fresh_live_batch_result(isolated_core, tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    source = tmp_path / "fresh_export.glb"
+    trimesh.creation.box().export(str(source))
+    calls = []
+
+    class FakeClient:
+        def ping(self, connect_timeout=1.0):
+            return {"ok": True}
+
+    class FakeController:
+        client = FakeClient()
+
+        def execute_batch(self, operations, **kwargs):
+            calls.append((operations, kwargs))
+            target = Path(operations[-1]["params"]["filepath"])
+            target.write_bytes(b"fresh-fbx")
+            return {"executed_live": True, "operation_count": 3, "results": [{"ok": True}] * 3}
+
+    monkeypatch.setattr(isolated_core, "_blender_controller", FakeController())
+    report = isolated_core.unreal_exporter.prepare_asset(
+        mesh_path=source,
+        asset_name="FreshExport",
+        apply_pbr_if_untextured=False,
+    )
+
+    final_fbx = Path(report["exports"]["fbx"]["path"])
+    assert report["exports"]["fbx"]["exported"] is True
+    assert final_fbx.read_bytes() == b"fresh-fbx"
+    assert calls[0][1]["save_bundle_if_offline"] is False
+    assert calls[0][0][-1]["params"]["filepath"].endswith(".pending.fbx")
+    assert not list(final_fbx.parent.glob("*.pending.fbx"))
+
+
+def test_unreal_fbx_export_does_not_report_offline_batch_as_success(isolated_core, tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    source = tmp_path / "offline_export.glb"
+    trimesh.creation.box().export(str(source))
+
+    class FakeClient:
+        def ping(self, connect_timeout=1.0):
+            return {"ok": True}
+
+    class FakeController:
+        client = FakeClient()
+
+        def execute_batch(self, operations, **kwargs):
+            Path(operations[-1]["params"]["filepath"]).write_bytes(b"stale-like")
+            return {"executed_live": False, "operation_count": 3, "results": []}
+
+    monkeypatch.setattr(isolated_core, "_blender_controller", FakeController())
+    report = isolated_core.unreal_exporter.prepare_asset(
+        mesh_path=source,
+        asset_name="OfflineExport",
+        apply_pbr_if_untextured=False,
+    )
+
+    assert report["exports"]["fbx"]["exported"] is False
+    assert "did not execute" in report["exports"]["fbx"]["reason"]
+    assert report["exports"]["fbx"]["path"] is None
+    assert not (Path(report["export_root"]) / "Meshes" / ".SM_OfflineExport.pending.fbx").exists()
+

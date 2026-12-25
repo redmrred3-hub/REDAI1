@@ -202,19 +202,37 @@ class UnrealExporter:
             fbx_status["reason"] = f"Blender bridge unavailable: {type(exc).__name__}: {exc}"
 
         if bridge_connected and blender_ctrl is not None:
+            # Export to a fresh temporary path so an old FBX cannot be mistaken
+            # for the result of this run when Blender reports a partial failure.
+            pending_fbx = fbx_path.with_name(f".{fbx_path.stem}.pending.fbx")
+            pending_fbx.unlink(missing_ok=True)
             try:
-                blender_ctrl.execute_batch(
+                batch = blender_ctrl.execute_batch(
                     [
                         {"action": "import_asset", "params": {"filepath": str(source_scene_path if preserve_source_scene else glb_path)}},
                         {"action": "prepare_unreal_export", "params": {"asset_name": ue_name}},
-                        {"action": "export_asset", "params": {"filepath": str(fbx_path), "format": "fbx"}},
-                    ]
+                        {"action": "export_asset", "params": {"filepath": str(pending_fbx), "format": "fbx"}},
+                    ],
+                    save_bundle_if_offline=False,
                 )
-                if fbx_path.is_file() and fbx_path.stat().st_size > 0:
-                    fbx_status = {"exported": True, "path": str(fbx_path), "reason": "Exported via Blender FBX bridge.", "animations_included": has_animation}
-                else:
-                    fbx_status["reason"] = "Blender bridge responded but no FBX file was created."
+                results = batch.get("results") or []
+                if (
+                    not batch.get("executed_live")
+                    or batch.get("operation_count") != 3
+                    or len(results) != 3
+                ):
+                    raise RuntimeError("Blender bridge did not execute all three FBX preparation operations live.")
+                if not pending_fbx.is_file() or pending_fbx.stat().st_size <= 0:
+                    raise RuntimeError("Blender bridge completed its operations but produced no FBX file.")
+                pending_fbx.replace(fbx_path)
+                fbx_status = {
+                    "exported": True,
+                    "path": str(fbx_path),
+                    "reason": "Exported via Blender FBX bridge; all preparation operations completed live.",
+                    "animations_included": has_animation,
+                }
             except Exception as exc:
+                pending_fbx.unlink(missing_ok=True)
                 fbx_status["reason"] = f"Blender FBX export failed: {type(exc).__name__}: {exc}"
         elif not fbx_status["reason"]:
             fbx_status["reason"] = (
