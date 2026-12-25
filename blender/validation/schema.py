@@ -251,6 +251,15 @@ def validate_blender_operation(
                 raise ValidationError("Every custom bone parent must reference another defined bone.", code="INVALID_RIG_PARENT")
             if any(b["parent"] == b["name"] for b in clean_bones):
                 raise ValidationError("A custom bone cannot parent itself.", code="INVALID_RIG_PARENT")
+            parents = {b["name"]: b["parent"] for b in clean_bones}
+            for bone_name in parents:
+                visited = set()
+                cursor = bone_name
+                while cursor is not None:
+                    if cursor in visited:
+                        raise ValidationError("Custom rig hierarchy cannot contain parent cycles.", code="INVALID_RIG_CYCLE")
+                    visited.add(cursor)
+                    cursor = parents.get(cursor)
             params["bone_definitions"] = clean_bones
             preset = "custom"
         elif preset not in ALLOWED_RIG_PRESETS:
