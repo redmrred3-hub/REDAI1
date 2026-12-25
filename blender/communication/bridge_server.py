@@ -152,8 +152,15 @@ def _set_principled_input(bsdf, names: List[str], value: Any) -> bool:
 
 
 def _resolve_object(bpy, name: Optional[str]):
-    if name and name in bpy.data.objects:
-        return bpy.data.objects[name]
+    """Resolve an explicitly named object exactly; never silently retarget edits.
+
+    Contextual fallback is allowed only when the caller omitted a target name.
+    A misspelled or stale explicit name returns None so the action can fail
+    safely instead of modifying whichever object happens to be active.
+    """
+    if name is not None and str(name).strip():
+        exact_name = str(name).strip()
+        return bpy.data.objects.get(exact_name)
     if bpy.context.active_object is not None:
         return bpy.context.active_object
     meshes = [o for o in bpy.data.objects if o.type == "MESH"]
