@@ -41,6 +41,21 @@ def test_text_to_3d_output_names_do_not_overwrite_existing_assets(tmp_path: Path
     assert _unique_output_stem(tmp_path, "RED_AI_spaceship_42") == "RED_AI_spaceship_42"
     (tmp_path / "RED_AI_spaceship_42.glb").write_bytes(b"existing asset")
     assert _unique_output_stem(tmp_path, "RED_AI_spaceship_42") == "RED_AI_spaceship_42_2"
+    (tmp_path / "RED_AI_spaceship_42_2_cutout.png").write_bytes(b"existing sidecar")
+    assert _unique_output_stem(tmp_path, "RED_AI_spaceship_42") == "RED_AI_spaceship_42_3"
+
+
+def test_text_to_3d_rejects_invalid_seed_and_export_formats_before_model_load(isolated_core):
+    with patch.object(isolated_core.image_to_3d, "availability", side_effect=AssertionError("availability must not be queried")):
+        for bad_seed in (True, -1, 4294967296, 1.5, "not-a-seed"):
+            with pytest.raises(GenerationError) as error:
+                isolated_core.text_to_3d.generate("A small robot", seed=bad_seed)
+            assert error.value.code == "INVALID_GENERATION_PARAMETER"
+
+        for bad_formats in ([], "glb", ["fbx.exe"], ["unsupported"]):
+            with pytest.raises(GenerationError) as error:
+                isolated_core.text_to_3d.generate("A small robot", export_formats=bad_formats)
+            assert error.value.code == "INVALID_EXPORT_FORMAT"
 
 
 def test_hunyuan_preserves_palette_png_transparency(isolated_core, tmp_path: Path, monkeypatch):
