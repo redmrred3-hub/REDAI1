@@ -62,3 +62,17 @@ This provides the explicit baking/export operation, but it is not yet verified a
 The launchers start only local web servers. They do not generate characters or motions automatically and do not run final project tests. Humanoit uses port 5848; kimodo.cpp uses port 8094.
 
 On Kaggle, 127.0.0.1 refers to the remote notebook machine, not the user's Windows PC. A separately exposed or forwarded port is required to reach either service from an external browser. RED AI does not create public tunnels.
+
+## Studio-to-Blender bake and export workflow
+
+The Character & Motion Studio now exposes the complete handoff after retargeting:
+
+1. Import a **skinned** Humanoit character GLB and a Kimodo skeleton-animation GLB.
+2. Select the retarget FPS and run **Import & Retarget Motion**. RED AI registers the retargeted clip and retains its clip ID in the Studio session.
+3. Open the corresponding character in Blender with its skinned mesh and armature present.
+4. In **Blender — Bake & Export Retargeted Character**, enter the exact Blender armature object name and an output path visible to the Blender process.
+5. Select GLB or FBX and the export FPS, then choose **Bake & Export Character Animation**. RED AI sends the registered per-bone transform samples to the Blender bridge; Blender keys the armature, bakes the pose action, and exports only the selected character armature and its associated skinned meshes.
+
+The output extension is normalized to the selected format in Studio and validated again by the bridge. On a remote Kaggle runtime, the Blender process and RED AI Studio must share the same filesystem; use a path under /kaggle/working when both processes run there. A desktop Blender process cannot write to a Kaggle path, and a Kaggle Blender process cannot write directly to a user's desktop path.
+
+The integration is implemented but deliberately not runtime-tested here. Final validation must confirm that the Humanoit bone names match the imported Blender armature, that the Blender bridge is connected, and that the exported GLB/FBX imports correctly into the target application. RED AI does not generate a character or motion automatically as part of this workflow.
