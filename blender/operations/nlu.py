@@ -160,7 +160,7 @@ class ParameterResolver:
         has_mat_cue = bool(
             re.search(
                 r"\b(?:material|texture|wood|wooden|oak|walnut|metal|metallic|steel|brass|gold|iron|"
-                r"concrete|plastic|carbon|armor|polished|brushed|matte|glossy|satin|finish|aesthetic|rgb|neon)\b",
+                r"concrete|plastic|rubber|glass|ceramic|carbon|armor|polished|brushed|matte|glossy|satin|finish|aesthetic|rgb|neon)\b",
                 lower,
             )
             or any(re.search(rf"\b{c}\b", lower) for c in _COLOR_RGBA)
