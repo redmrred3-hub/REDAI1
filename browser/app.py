@@ -648,6 +648,21 @@ def build_gradio_interface():
         )
         return mesh, mesh, card
 
+    def _verify_library_asset(asset_id: Optional[str]):
+        if not asset_id:
+            raise gr.Error("Select an asset first.")
+        report = core.library.verify_asset(asset_id)
+        return _render_result_card(
+            "Asset Integrity",
+            [
+                ("Status", "Verified" if report.get("valid") else "Needs attention"),
+                ("File exists", "Yes" if report.get("exists") else "No"),
+                ("SHA-256", "Match" if report.get("sha256_matches") else "Mismatch"),
+                ("Size", "Match" if report.get("size_matches") else "Mismatch"),
+            ],
+            note=report.get("reason", ""),
+        )
+
     def _delete_library_asset(asset_id: Optional[str], query: str = "", project: Optional[str] = None):
         if asset_id:
             core.library.delete_asset(asset_id)
@@ -920,6 +935,7 @@ def build_gradio_interface():
                 with gr.Row():
                     lib_pick = gr.Dropdown(choices=init_choices, value=init_choices[0][1] if init_choices else None, label="Select Asset", scale=3)
                     lib_load_btn = gr.Button("Preview", variant="primary", scale=1)
+                    lib_verify_btn = gr.Button("Verify", scale=1)
                     lib_del_btn = gr.Button("Delete", scale=1)
                 with gr.Row():
                     lib_3d = gr.Model3D(label="Viewport", height=420)
@@ -930,6 +946,7 @@ def build_gradio_interface():
                 lib_project.change(_select_library_project, [lib_project, lib_q], [lib_table, lib_pick])
                 lib_create_project_btn.click(_create_library_project, [lib_new_project], [lib_project, lib_new_project])
                 lib_load_btn.click(_preview_library_asset, [lib_pick], [lib_3d, lib_dl, lib_card])
+                lib_verify_btn.click(_verify_library_asset, [lib_pick], [lib_card])
                 lib_del_btn.click(_delete_library_asset, [lib_pick, lib_q, lib_project], [lib_table, lib_pick])
 
             with gr.Tab("Blender Control", id="blender"):
