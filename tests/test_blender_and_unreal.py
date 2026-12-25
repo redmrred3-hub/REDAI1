@@ -700,19 +700,27 @@ def test_apply_animation_clip_schema_validation():
         }},
     })
     assert valid["action"] == "apply_animation_clip"
+    assert valid["params"]["target"] == "Armature"
     assert len(valid["params"]["tracks"]["root"]) == 2
+
+    with pytest.raises(ValidationError) as missing_target:
+        validate_blender_operation({
+            "action": "apply_animation_clip",
+            "params": {"tracks": {"root": [[0, 0, 0, 0, 0, 0, 1]]}},
+        })
+    assert missing_target.value.code == "ANIMATION_TARGET_REQUIRED"
 
     with pytest.raises(ValidationError):
         validate_blender_operation({
             "action": "apply_animation_clip",
-            "params": {"tracks": {"root": [[0, 0, 0, 0, 0, 0, 0]]}},
+            "params": {"target": "Armature", "tracks": {"root": [[0, 0, 0, 0, 0, 0, 0]]}},
         })
 
     # Whitespace-normalized names must not silently overwrite one another.
     with pytest.raises(ValidationError) as exc_info:
         validate_blender_operation({
             "action": "apply_animation_clip",
-            "params": {"tracks": {
+            "params": {"target": "Armature", "tracks": {
                 "root": [[0, 0, 0, 0, 0, 0, 1]],
                 " root ": [[1, 0, 0, 0, 0, 0, 1]],
             }},
