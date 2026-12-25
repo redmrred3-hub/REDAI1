@@ -610,6 +610,12 @@ class TextTo3DEngine:
                 "Text-to-image enabled configuration must be true or false.",
                 code="INVALID_GENERATION_CONFIGURATION",
             )
+        low_vram_mode = self.core.config.get("gpu.low_vram_mode", True)
+        if not isinstance(low_vram_mode, bool):
+            raise GenerationError(
+                "gpu.low_vram_mode must be true or false.",
+                code="INVALID_GENERATION_CONFIGURATION",
+            )
         i23d_avail = self.core.image_to_3d.availability()
         can_run_neural = (
             t2i_enabled
