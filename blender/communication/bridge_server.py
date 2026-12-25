@@ -39,6 +39,7 @@ ALLOWED_ACTIONS = {
     "animate_object",
     "apply_animation_clip",
     "bake_animation",
+    "bake_export_character_animation",
     "setup_camera",
     "setup_lighting",
     "render_preview",
@@ -1224,6 +1225,145 @@ def execute_bpy_action(action: str, params: Dict[str, Any], confirmed: bool = Fa
                         obj.keyframe_insert(data_path="rotation_euler", frame=fr)
         scene.frame_set(f_start)
         return {"ok": True, "object_name": obj.name, "preset": preset, "frames": [f_start, f_end], "fps": fps}
+
+    if action == "bake_export_character_animation":
+        # Explicit, single-operation path for a retargeted RED AI clip:
+        # key the target armature, bake evaluated pose, then export only its
+        # associated skinned meshes and armature (never unrelated scene objects).
+        target_name = str(params.get("target") or params.get("object_name") or "").strip()
+        arm = bpy.data.objects.get(target_name) if target_name else None
+        if arm is None or arm.type != "ARMATURE":
+            return {"ok": False, "error": "A named target armature is required."}
+        tracks = params.get("tracks") or {}
+        if not isinstance(tracks, dict) or not tracks:
+            return {"ok": False, "error": "Non-empty per-bone animation tracks are required."}
+        unknown = sorted(set(tracks) - {bone.name for bone in arm.data.bones})
+        if unknown:
+            return {"ok": False, "error": f"Animation references bones absent from the target armature: {unknown[:8]}"}
+        frame_start = int(params.get("frame_start", 1))
+        fps = int(params.get("fps", 30))
+        fmt = str(params.get("format", "glb")).lower()
+        requested = Path(str(params.get("filepath", ""))).expanduser()
+        if fmt not in {"glb", "fbx"} or not str(requested):
+            return {"ok": False, "error": "Specify a .glb or .fbx output filepath and supported format."}
+        if frame_start < 1 or not 1 <= fps <= 120:
+            return {"ok": False, "error": "Frame start must be positive and FPS must be between 1 and 120."}
+        sample_counts = {len(samples) for samples in tracks.values() if isinstance(samples, (list, tuple))}
+        if len(sample_counts) != 1 or not sample_counts or next(iter(sample_counts)) < 2:
+            return {"ok": False, "error": "All bone tracks must contain the same number of at least two samples."}
+        frame_end = frame_start + next(iter(sample_counts)) - 1
+        for bone_name, samples in tracks.items():
+            if not isinstance(samples, (list, tuple)):
+                return {"ok": False, "error": f"Track for {bone_name} is not a sample list."}
+            for sample in samples:
+                if not isinstance(sample, (list, tuple)) or len(sample) < 7:
+                    return {"ok": False, "error": f"Track for {bone_name} contains an invalid transform sample."}
+                if not all(math.isfinite(float(v)) for v in sample[:7]):
+                    return {"ok": False, "error": f"Track for {bone_name} contains non-finite transform values."}
+        meshes = []
+        for candidate in bpy.data.objects:
+            if candidate.type != "MESH":
+                continue
+            if candidate.parent == arm or any(
+                modifier.type == "ARMATURE" and modifier.object == arm
+                for modifier in candidate.modifiers
+            ):
+                meshes.append(candidate)
+        if not meshes:
+            return {"ok": False, "error": "No skinned mesh is associated with the target armature."}
+        scene = bpy.context.scene
+        previous_action = arm.animation_data.action if arm.animation_data else None
+        previous_frame = scene.frame_current
+        previous_range = (scene.frame_start, scene.frame_end)
+        previous_fps = scene.render.fps
+        previous_selected = list(bpy.context.selected_objects)
+        previous_active = bpy.context.view_layer.objects.active
+        created_action = None
+        output = None
+        try:
+            arm.animation_data_create()
+            created_action = bpy.data.actions.new(name=str(params.get("action_name", "RED_AI_Retargeted"))[:64])
+            arm.animation_data.action = created_action
+            for bone_name, samples in tracks.items():
+                pose_bone = arm.pose.bones.get(bone_name)
+                if pose_bone is None:
+                    raise ValueError(f"Pose bone '{bone_name}' is missing.")
+                pose_bone.rotation_mode = "QUATERNION"
+                for offset, sample in enumerate(samples):
+                    frame = frame_start + offset
+                    pose_bone.location = tuple(float(v) for v in sample[:3])
+                    # RED AI stores quaternion as XYZW; Blender expects WXYZ.
+                    pose_bone.rotation_quaternion = (float(sample[6]), float(sample[3]), float(sample[4]), float(sample[5]))
+                    pose_bone.keyframe_insert(data_path="location", frame=frame, group=bone_name)
+                    pose_bone.keyframe_insert(data_path="rotation_quaternion", frame=frame, group=bone_name)
+            scene.render.fps = fps
+            scene.frame_start, scene.frame_end = frame_start, frame_end
+            _ensure_object_mode(bpy)
+            _select_only(bpy, arm)
+            with _view3d_override(bpy):
+                bpy.ops.nla.bake(
+                    frame_start=frame_start, frame_end=frame_end,
+                    only_selected=True, visual_keying=True,
+                    clear_constraints=False, use_current_action=True,
+                    bake_types={"POSE"},
+                )
+            bpy.context.view_layer.update()
+            scene.frame_set(frame_start)
+            export_set = [arm] + meshes
+            bpy.ops.object.select_all(action="DESELECT")
+            for item in export_set:
+                item.select_set(True)
+            bpy.context.view_layer.objects.active = arm
+            requested.parent.mkdir(parents=True, exist_ok=True)
+            output = requested
+            suffix = 2
+            while output.exists():
+                output = requested.with_name(f"{requested.stem}_{suffix}{requested.suffix}")
+                suffix += 1
+            if fmt == "glb":
+                bpy.ops.export_scene.gltf(
+                    filepath=str(output), export_format="GLB",
+                    use_selection=True, export_animations=True,
+                    export_skins=True, export_morph=True,
+                )
+            else:
+                bpy.ops.export_scene.fbx(
+                    filepath=str(output), use_selection=True,
+                    apply_scale_options="FBX_SCALE_ALL", apply_unit_scale=True,
+                    axis_forward="-Z", axis_up="Y", mesh_smooth_type="FACE",
+                    add_leaf_bones=False, bake_anim=True,
+                    bake_anim_use_all_actions=False, bake_anim_simplify_factor=0.0,
+                )
+            if not output.is_file() or output.stat().st_size <= 0:
+                raise RuntimeError("Blender export did not create a non-empty animation file.")
+            return {
+                "ok": True, "filepath": str(output), "format": fmt,
+                "armature": arm.name, "skinned_meshes": [mesh.name for mesh in meshes],
+                "action": created_action.name, "frame_range": [frame_start, frame_end],
+                "fps": fps, "size_bytes": output.stat().st_size,
+                "note": "Exported selected skinned meshes and armature with baked animation. Runtime import into the target application remains to be verified.",
+            }
+        except Exception as exc:
+            if output is not None:
+                try:
+                    output.unlink(missing_ok=True)
+                except OSError:
+                    pass
+            if arm.animation_data:
+                arm.animation_data.action = previous_action
+            scene.render.fps = previous_fps
+            scene.frame_start, scene.frame_end = previous_range
+            scene.frame_set(previous_frame)
+            if created_action is not None and created_action.users == 0:
+                bpy.data.actions.remove(created_action)
+            return {"ok": False, "error": f"Character animation bake/export failed; previous action and scene timing were restored: {type(exc).__name__}: {exc}"}
+        finally:
+            bpy.ops.object.select_all(action="DESELECT")
+            for item in previous_selected:
+                if item.name in bpy.data.objects:
+                    item.select_set(True)
+            if previous_active is not None and previous_active.name in bpy.data.objects:
+                bpy.context.view_layer.objects.active = previous_active
 
     if action == "bake_animation":
         obj = _resolve_object(bpy, params.get("target") or params.get("object_name"))
