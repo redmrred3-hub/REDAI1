@@ -396,7 +396,9 @@ def validate_blender_operation(
             roots = [Path(r).resolve() for r in allowed_roots]
             if not any(_is_within(out_dir, root) for root in roots):
                 raise SecurityError(f"Bake output directory outside allowed roots: {out_dir}", code="PATH_TRAVERSAL_BLOCKED")
-        raw_types = params.get("bake_types") or ["AO", "NORMAL"]
+        raw_types = params.get("bake_types", ["AO", "NORMAL"])
+        if raw_types is None:
+            raw_types = ["AO", "NORMAL"]
         if not isinstance(raw_types, (list, tuple)) or not raw_types:
             raise ValidationError("bake_types must be a non-empty list.", code="INVALID_BAKE_TYPE")
         clean_types = [str(t).upper() for t in raw_types]
