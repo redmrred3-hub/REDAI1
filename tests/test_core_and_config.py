@@ -102,3 +102,15 @@ def test_kaggle_workspace_is_separate_from_git_checkout(tmp_path: Path, monkeypa
     assert cfg.path("workspace") == Path("/kaggle/working/RED_AI_CORE")
     assert cfg.path("repo_root") == checkout
     assert cfg.path("third_party_dir") == Path("/kaggle/working/RED_AI_CORE/third_party")
+
+
+def test_hunyuan_shape_subfolder_environment_override(monkeypatch, tmp_path):
+    from config import ConfigManager
+
+    monkeypatch.setenv("RED_AI_HUNYUAN_DATASET", str(tmp_path))
+    monkeypatch.setenv("RED_AI_HUNYUAN_SHAPE_SUBFOLDER", "ckpt/DiT")
+    cfg = ConfigManager()
+    paths = cfg.dataset_paths()
+    assert paths["dataset_root"] == tmp_path.resolve()
+    assert paths["shape_checkpoint"] == (tmp_path / "ckpt" / "DiT" / "model.fp16.ckpt")
+    assert paths["shape_config"] == (tmp_path / "ckpt" / "DiT" / "config.yaml")

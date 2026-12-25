@@ -102,6 +102,12 @@ class ConfigManager:
         ds_env = os.environ.get("RED_AI_HUNYUAN_DATASET", "").strip()
         if ds_env:
             datasets["hunyuan3d_2_1_root"] = str(Path(ds_env).resolve())
+        shape_subfolder_env = os.environ.get("RED_AI_HUNYUAN_SHAPE_SUBFOLDER", "").strip()
+        if shape_subfolder_env:
+            normalized_subfolder = shape_subfolder_env.replace("\\", "/").strip("/")
+            if not normalized_subfolder or ".." in Path(normalized_subfolder).parts:
+                raise ValueError("RED_AI_HUNYUAN_SHAPE_SUBFOLDER must be a safe relative folder path.")
+            datasets["shape_subfolder"] = normalized_subfolder
         elif self.environment == "kaggle":
             default_ds = Path(str(datasets.get("hunyuan3d_2_1_root", "")))
             if not (default_ds / str(datasets.get("shape_subfolder", "hunyuan3d-dit-v2-1")) / "model.fp16.ckpt").is_file():
