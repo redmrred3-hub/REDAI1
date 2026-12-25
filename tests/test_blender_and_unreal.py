@@ -623,6 +623,8 @@ def test_custom_rig_definition_validation():
          {"name": "child", "parent": "missing", "head": [0, 0, 1], "tail": [0, 0, 2]}],
         [{"name": "root", "head": [0, 0, 0], "tail": [0, 0, 1]},
          {"name": "root", "head": [0, 0, 1], "tail": [0, 0, 2]}],
+        [{"name": "root", "parent": "child", "head": [0, 0, 0], "tail": [0, 0, 1]},
+         {"name": "child", "parent": "root", "head": [0, 0, 1], "tail": [0, 0, 2]}],
     ]
     for definitions in invalid_cases:
         with pytest.raises(ValidationError):
