@@ -1062,7 +1062,8 @@ def execute_bpy_action(action: str, params: Dict[str, Any], confirmed: bool = Fa
         return {"ok": True, "armature_name": arm.name, "bones": len(arm.data.bones), "bound_to": target.name if target else None, "preset": preset, "weight_binding": bound_method}
 
     if action == "apply_animation_clip":
-        arm = _resolve_object(bpy, params.get("target") or params.get("object_name"))
+        target_name = str(params.get("target") or params.get("object_name") or "").strip()
+        arm = bpy.data.objects.get(target_name) if target_name else None
         if arm is None or arm.type != "ARMATURE":
             return {"ok": False, "error": "apply_animation_clip requires a target armature."}
         tracks = params.get("tracks") or {}
