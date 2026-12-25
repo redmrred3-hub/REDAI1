@@ -732,10 +732,10 @@ def build_gradio_interface():
     if "css" in blocks_params:
         blocks_kwargs["css"] = RED_AI_CSS
 
-    init_rows, init_choices = _library_table_and_choices(core)
     init_active_project = str(core.config.get("library.active_project", "") or "")
     if init_active_project and init_active_project != "default":
         core.library.create_project(init_active_project)
+    init_rows, init_choices = _library_table_and_choices(core, project=init_active_project)
     init_project_choices = [("All projects", "")] + [
         (item["name"], item["name"]) for item in core.library.list_projects()
     ]
