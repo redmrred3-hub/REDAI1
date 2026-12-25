@@ -25,6 +25,18 @@ The selected development repository is `redmrred3-hub/REDAI1` on `main`. Keep th
 - The Kaggle notebook now exports the discovered model subfolder through `RED_AI_HUNYUAN_SHAPE_SUBFOLDER`, so the full RED AI runtime resolves the same mounted checkpoint path as the smoke-test launcher.
 - Dependency installation remains opt-in. `requirements-kaggle.txt` deliberately does not replace Kaggle's preinstalled `torch`/`torchvision` CUDA stack.
 
+## Latest implementation hardening
+
+The latest commits on `main` add the following build protections:
+
+- **GPU model lifecycle:** exclusive model leases serialize text-to-image, Hunyuan shape inference, and unmanaged Hunyuan Paint execution so a stage cannot unload another stage's active model. Registry telemetry remains readable while inference is running.
+- **T2I fallback correctness:** records the actual diffusion model loaded and selects model-appropriate steps/guidance for Turbo versus Stable Diffusion fallback. Studio reports the model actually used.
+- **Hunyuan input/config validation:** validates export formats, boolean processing options, VRAM settings, and background-removal configuration before model acquisition. CPU-first checkpoint loading avoids a needless full-model CUDA allocation.
+- **Configuration durability:** active Studio settings are restored on restart, config writes are atomic, Hunyuan dataset subpaths are traversal-checked, and Blender bridge port overrides are range-validated.
+- **Library integrity:** asset registration rolls back all copied files on persistence failure; integrity checks report unreadable/corrupt records without crashing the Studio callback; project creation refreshes the visible catalog immediately.
+
+These changes are implementation commits only. Per the current build phase, no new test suite, Kaggle inference, Blender runtime, or Unreal Editor import has been run for this latest batch.
+
 ## CPU regression verification
 
 **PASS** GitHub Actions run **51724202052** completed successfully on Python 3.11.
