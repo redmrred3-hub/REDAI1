@@ -54,3 +54,11 @@ These checks have **not** been executed by this GitHub build:
 3. **Live Unreal Editor import.** RED AI generates validated asset bundles and import instructions; no live Unreal Editor RPC/import test is claimed.
 
 The CPU build is green. The project is not marked fully runtime-verified until the Kaggle GPU smoke test and any required live application checks pass.
+
+## Runtime test launchers prepared
+
+- `notebooks/RED_AI_Hunyuan3D21_Kaggle_GPU_Smoke_Test.ipynb` — Kaggle notebook that checks the mounted DiT checkpoint and CUDA GPU, prepares the pinned Hunyuan source, creates a small smoke-test input, and invokes real Hunyuan3D-2.1 inference. It does not replace the Kaggle PyTorch/CUDA stack.
+- `scripts/blender_live_smoke_test.py` — isolated Blender 5.1+ GLB export/import round-trip test using a factory scene and temporary files; it does not alter a user's saved project.
+- `scripts/unreal_live_import_smoke.py` — Unreal Editor Python test that imports a supplied GLB and verifies imported assets exist. The UE GLTF/Interchange importer and Editor Python support must be enabled.
+
+These launchers are committed and ready, but have **not** been executed in their respective runtime environments. The final testing phase remains intentionally separate from this build phase.
