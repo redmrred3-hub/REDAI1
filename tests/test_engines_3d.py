@@ -365,3 +365,35 @@ def test_export_textured_glb_rejects_missing_output(isolated_core, tmp_path):
         with pytest.raises(GenerationError, match="did not produce a valid GLB"):
             isolated_core.texture.export_textured_glb(source)
 
+
+
+def test_texture_bake_rejects_missing_blender_outputs_and_uses_cpu_fallback(isolated_core, tmp_path):
+    source = tmp_path / "source.glb"
+    trimesh.creation.box().export(str(source))
+
+    controller = MagicMock()
+    controller.client.ping.return_value = {"ok": True}
+    controller.execute_batch.return_value = {
+        "executed_live": True,
+        "operation_count": 2,
+        "results": [
+            {"status": "ok"},
+            {"status": "ok", "saved_files": {"AO": str(tmp_path / "missing_ao.png")}},
+        ],
+    }
+    isolated_core.blender_controller = controller
+    fallback = {
+        "engine": "RED_AI_PBR_Engine",
+        "glb_path": str(tmp_path / "cpu_fallback.glb"),
+        "texture_maps": {},
+    }
+    with patch.object(isolated_core.texture, "apply_material", return_value=fallback) as cpu_apply:
+        result = isolated_core.texture.bake_textures(
+            mesh_path=source,
+            output_dir=tmp_path / "baked",
+            use_blender_bridge=True,
+        )
+
+    cpu_apply.assert_called_once()
+    assert result["engine"] == "RED_AI_CPU_PBR_Baker"
+    assert result["glb_path"] == fallback["glb_path"]
