@@ -8,6 +8,7 @@ import time
 from typing import Any, Dict, List, Optional
 
 import numpy as np
+from PIL import Image
 import trimesh
 
 from core.exceptions import GenerationError, GPUConstraintError
