@@ -133,13 +133,13 @@ def _read_glb(path: str | Path) -> Tuple[dict, bytes]:
 def _accessor(document: dict, binary: bytes, accessor_index: int) -> np.ndarray:
     accessors = document.get("accessors") or []
     views = document.get("bufferViews") or []
-    if not isinstance(accessor_index, int) or not 0 <= accessor_index < len(accessors):
+    if isinstance(accessor_index, bool) or not isinstance(accessor_index, int) or not 0 <= accessor_index < len(accessors):
         raise ValueError("Animation references an invalid accessor.")
     accessor = accessors[accessor_index]
     if accessor.get("sparse"):
         raise ValueError("Sparse glTF accessors are not supported by this importer.")
     view_index = accessor.get("bufferView")
-    if not isinstance(view_index, int) or not 0 <= view_index < len(views):
+    if isinstance(view_index, bool) or not isinstance(view_index, int) or not 0 <= view_index < len(views):
         raise ValueError("Animation accessor has no valid binary buffer view.")
     view = views[view_index]
     if int(view.get("buffer", 0)) != 0:
@@ -284,9 +284,9 @@ def import_kimodo_glb(path: str | Path, fps: int = 30) -> Dict[str, Any]:
             sampler_index = channel.get("sampler")
             if path_name not in {"translation", "rotation"}:
                 continue
-            if not isinstance(node_index, int) or not 0 <= node_index < len(nodes):
+            if isinstance(node_index, bool) or not isinstance(node_index, int) or not 0 <= node_index < len(nodes):
                 raise ValueError("Animation channel targets an invalid skeleton node.")
-            if not isinstance(sampler_index, int) or not 0 <= sampler_index < len(samplers):
+            if isinstance(sampler_index, bool) or not isinstance(sampler_index, int) or not 0 <= sampler_index < len(samplers):
                 raise ValueError("Animation channel references an invalid sampler.")
             sampler = samplers[sampler_index]
             if sampler.get("interpolation", "LINEAR") not in {"LINEAR", "STEP"}:
@@ -298,7 +298,7 @@ def import_kimodo_glb(path: str | Path, fps: int = 30) -> Dict[str, Any]:
                 raise ValueError("Animation channel input/output dimensions are invalid.")
             if len(times) < 1 or np.any(np.diff(times) <= 0):
                 raise ValueError("Animation keyframe times must be strictly increasing and non-empty.")
-            decoded.append((node_index, path_name, times.astype(np.float32), values))
+            decoded.append((node_index, path_name, times.astype(np.float32), values, sampler.get("interpolation", "LINEAR")))
             all_times.extend(times.tolist())
         if not decoded:
             continue
@@ -313,7 +313,7 @@ def import_kimodo_glb(path: str | Path, fps: int = 30) -> Dict[str, Any]:
             pos = np.tile(np.asarray(bone["bind_pos"], dtype=np.float32), (frame_count, 1))
             rot = np.tile(np.asarray(bone["bind_rot"], dtype=np.float32), (frame_count, 1))
             tracks[bone["name"]] = np.concatenate([pos, rot], axis=1)
-        for node_index, path_name, times, values in decoded:
+        for node_index, path_name, times, values, interpolation in decoded:
             sampled = _sample_channel(times, values, sample_times, path_name,
                                       sampler.get("interpolation", "LINEAR"))
             track = tracks[bones[node_index]["name"]]
@@ -333,7 +333,7 @@ def import_kimodo_glb(path: str | Path, fps: int = 30) -> Dict[str, Any]:
                 "source_joint_count": len(bones),
                 "frame_count": frame_count,
                 "root_motion_included": True,
-                "interpolation": "sampled_linear",
+                "interpolation": "sampled_per_channel",
                 "source_path": str(Path(path).expanduser().resolve()),
             },
         ))
