@@ -18,6 +18,7 @@ from core import RedAIError, get_core
 from engines.texture.pbr_generator import MATERIAL_PRESETS
 from integrations.humanoit import configure_humanoit, inspect_glb2, inspect_humanoit, launch_humanoit
 from integrations.kimodo_cpp import inspect_kimodo_cpp, launch_kimodo_demo, retarget_kimodo_to_character
+from blender.communication.client import BlenderSocketClient
 
 RED_AI_LOGO = """
 <svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -664,7 +665,54 @@ def build_gradio_interface():
                 ],
                 note=result["note"],
             )
-            return card, json.dumps(result, indent=2)
+            active_clip_id = result["clips"][0]["clip_id"] if result.get("clips") else None
+            return card, json.dumps(result, indent=2), active_clip_id
+        except Exception as exc:
+            raise gr.Error(f"{type(exc).__name__}: {exc}")
+
+    def _bake_export_retargeted_character(clip_id, armature_name, output_path, export_format, export_fps, frame_start):
+        if not clip_id:
+            raise gr.Error("Import and retarget a Kimodo motion clip first.")
+        target = str(armature_name or "").strip()
+        destination = str(output_path or "").strip()
+        if not target:
+            raise gr.Error("Enter the exact Blender armature object name.")
+        if not destination:
+            raise gr.Error("Enter an output path visible to the Blender runtime.")
+        clip = core.animation.clips.get(str(clip_id))
+        if clip is None:
+            raise gr.Error("The selected retargeted clip is no longer registered. Import and retarget it again.")
+        tracks = {}
+        for bone_name, samples in clip.tracks.items():
+            rows = samples.tolist() if hasattr(samples, "tolist") else samples
+            tracks[str(bone_name)] = rows
+        if not tracks:
+            raise gr.Error("The selected animation clip contains no bone tracks.")
+        try:
+            controller = core.blender_controller
+            response = controller.client.bake_export_character_animation(
+                target=target,
+                tracks=tracks,
+                filepath=destination,
+                fps=int(export_fps),
+                frame_start=int(frame_start),
+                format=str(export_format).lower(),
+                action_name=str(clip.name or "RED_AI_Retargeted"),
+                connect_timeout=controller.connect_timeout,
+            )
+            result = response.get("result") or response
+            exported = result.get("filepath") or destination
+            card = _render_result_card(
+                "Character Animation Export",
+                [
+                    ("Clip", clip.name),
+                    ("Bones", len(tracks)),
+                    ("FPS", int(export_fps)),
+                    ("Format", str(export_format).upper()),
+                ],
+                note=f"Blender exported the retargeted animation to {exported}",
+            )
+            return card, json.dumps(response, indent=2)
         except Exception as exc:
             raise gr.Error(f"{type(exc).__name__}: {exc}")
 
@@ -1263,6 +1311,22 @@ def build_gradio_interface():
                         k_retarget = gr.Button("Import & Retarget Motion", variant="primary")
                         k_card = gr.HTML()
                         k_report = gr.Code(label="Kimodo / Retarget Report", language="json")
+                        retargeted_clip_state = gr.State(value=None)
+                with gr.Accordion("Blender — Bake & Export Retargeted Character", open=True):
+                    gr.Markdown(
+                        "After retargeting, bake the registered RED AI bone tracks onto the matching armature already open in Blender. "
+                        "The output path must be writable from the Blender runtime (on Kaggle, use a path under /kaggle/working)."
+                    )
+                    with gr.Row():
+                        bake_armature = gr.Textbox(label="Exact Blender armature object name", placeholder="Armature")
+                        bake_path = gr.Textbox(label="Output file path", value=str(core.config.path("workspace") / "exports" / "RED_AI_Character_Animation.glb"))
+                    with gr.Row():
+                        bake_format = gr.Radio(["glb", "fbx"], value="glb", label="Export format")
+                        bake_fps = gr.Radio([24, 30, 60], value=30, label="Export FPS")
+                        bake_frame_start = gr.Number(value=1, precision=0, label="Start frame")
+                    bake_button = gr.Button("Bake & Export Character Animation", variant="primary")
+                    bake_card = gr.HTML()
+                    bake_report = gr.Code(label="Blender Bake / Export Report", language="json")
                 with gr.Row():
                     tool_refresh = gr.Button("Refresh Tool Status")
                     tool_save = gr.Button("Save Tool Paths", variant="secondary")
@@ -1285,7 +1349,16 @@ def build_gradio_interface():
                 h_launch.click(_launch_humanoit_editor, outputs=[h_card, h_report], queue=False)
                 h_import.click(_import_humanoit_character, [h_glb, h_project], [h_card, h_report])
                 k_launch.click(_launch_kimodo_motion_demo, outputs=[k_card, k_report], queue=False)
-                k_retarget.click(_retarget_kimodo_animation, [k_motion, k_character, k_fps], [k_card, k_report])
+                k_retarget.click(
+                    _retarget_kimodo_animation,
+                    [k_motion, k_character, k_fps],
+                    [k_card, k_report, retargeted_clip_state],
+                )
+                bake_button.click(
+                    _bake_export_retargeted_character,
+                    [retargeted_clip_state, bake_armature, bake_path, bake_format, bake_fps, bake_frame_start],
+                    [bake_card, bake_report],
+                )
                 tool_refresh.click(_refresh_character_integrations, outputs=[tool_status_card, tool_status_json], queue=False)
                 tool_save.click(
                     _save_character_tool_paths,
