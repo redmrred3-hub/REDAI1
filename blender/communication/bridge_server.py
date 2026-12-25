@@ -158,6 +158,20 @@ def _resolve_object(bpy, name: Optional[str]):
     meshes = [o for o in bpy.data.objects if o.type == "MESH"]
     return meshes[-1] if meshes else None
 
+def _associated_armature(obj):
+    """Return only an armature explicitly associated with a mesh object."""
+    if obj is None:
+        return None
+    parent = getattr(obj, "parent", None)
+    if parent is not None and getattr(parent, "type", None) == "ARMATURE":
+        return parent
+    for modifier in getattr(obj, "modifiers", ()):
+        if getattr(modifier, "type", None) == "ARMATURE":
+            armature = getattr(modifier, "object", None)
+            if armature is not None and getattr(armature, "type", None) == "ARMATURE":
+                return armature
+    return None
+
 
 def _select_only(bpy, obj) -> None:
     bpy.ops.object.select_all(action="DESELECT")
@@ -1067,10 +1081,10 @@ def execute_bpy_action(action: str, params: Dict[str, Any], confirmed: bool = Fa
                     obj.keyframe_insert(data_path="scale", frame=fr)
         elif preset in {"wave", "recoil", "pulse"}:
             target_obj = obj
-            if obj.type != "ARMATURE":
-                arms = [o for o in bpy.data.objects if o.type == "ARMATURE"]
-                if arms and preset == "wave":
-                    target_obj = arms[0]
+            if obj.type != "ARMATURE" and preset == "wave":
+                associated_armature = _associated_armature(obj)
+                if associated_armature is not None:
+                    target_obj = associated_armature
             if target_obj.type == "ARMATURE" and target_obj.pose and len(target_obj.pose.bones):
                 requested_bone = str(params.get("bone_name", "")).strip()
                 pb = target_obj.pose.bones.get(requested_bone) if requested_bone else target_obj.pose.bones[-1]
