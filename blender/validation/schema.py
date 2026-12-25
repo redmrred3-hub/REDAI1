@@ -125,17 +125,40 @@ def validate_blender_operation(
         params["scale"] = scale
 
     elif action == "transform_object":
+        vector_limits = {
+            "location": (100000.0, "Transform location components must be finite and within +/-100000 meters."),
+            "rotation_deg": (360000.0, "Transform rotation_deg components must be finite and within +/-360000 degrees."),
+        }
+        for key, (limit, message) in vector_limits.items():
+            if key not in params:
+                continue
+            raw_values = params[key]
+            if not isinstance(raw_values, (list, tuple)) or len(raw_values) != 3:
+                raise ValidationError(f"Transform {key} must contain exactly 3 numeric components.", code="INVALID_PARAM")
+            if any(isinstance(value, bool) for value in raw_values):
+                raise ValidationError(message, code="INVALID_PARAM")
+            try:
+                values = [float(value) for value in raw_values]
+            except (TypeError, ValueError, OverflowError) as exc:
+                raise ValidationError(message, code="INVALID_PARAM") from exc
+            if any(not math.isfinite(value) or abs(value) > limit for value in values):
+                raise ValidationError(message, code="INVALID_PARAM")
+            params[key] = values
         if "scale" in params:
-            sc = [float(v) for v in params["scale"]]
-            if len(sc) != 3 or any(not (0.005 <= abs(v) <= 200.0) for v in sc):
-                raise ValidationError("Transform scale components must be within [0.005..200.0].", code="INVALID_PARAM")
+            raw_scale = params["scale"]
+            if not isinstance(raw_scale, (list, tuple)) or len(raw_scale) != 3 or any(isinstance(value, bool) for value in raw_scale):
+                raise ValidationError("Transform scale must contain 3 finite components within [0.005..200.0].", code="INVALID_PARAM")
+            try:
+                sc = [float(v) for v in raw_scale]
+            except (TypeError, ValueError, OverflowError) as exc:
+                raise ValidationError("Transform scale must contain 3 finite components within [0.005..200.0].", code="INVALID_PARAM") from exc
+            if any(not math.isfinite(v) or not (0.005 <= abs(v) <= 200.0) for v in sc):
+                raise ValidationError("Transform scale components must be finite and within [0.005..200.0].", code="INVALID_PARAM")
             params["scale"] = sc
-        if "rotation_deg" in params:
-            rot = [float(v) for v in params["rotation_deg"]]
-            if len(rot) != 3:
-                raise ValidationError("Transform rotation_deg must have 3 components.", code="INVALID_PARAM")
-            params["rotation_deg"] = rot
-        params["relative"] = bool(params.get("relative", False))
+        relative = params.get("relative", False)
+        if not isinstance(relative, bool):
+            raise ValidationError("Transform relative must be a boolean.", code="INVALID_PARAM")
+        params["relative"] = relative
 
     elif action == "modify_geometry":
         mod = str(params.get("operation", "subdivide")).lower()
