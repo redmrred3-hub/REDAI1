@@ -869,3 +869,32 @@ def test_unreal_gltf_dependency_copy_rejects_encoded_backslash_traversal(tmp_pat
             ([SimpleNamespace(uri="..%5Coutside.bin")],),
         )
     assert exc_info.value.code == "UE_GLTF_DEPENDENCY"
+
+
+
+def test_blender_pbr_material_presets_and_parameter_bounds(tmp_path: Path):
+    for preset in ("metal", "plastic", "rubber", "wood", "ceramic", "glass", "emissive", "custom"):
+        result = validate_blender_operation(
+            {"action": "create_pbr_material", "params": {"name": f"Test_{preset}", "preset": preset}},
+            allowed_roots=[tmp_path],
+        )
+        assert result["params"]["preset"] == preset
+
+    custom = validate_blender_operation(
+        {"action": "create_pbr_material", "params": {
+            "preset": "custom", "base_color": [0.1, 0.2, 0.3, 1.0],
+            "emission_color": [0.0, 0.1, 0.2, 1.0], "roughness": 0.4, "metallic": 0.7,
+        }},
+        allowed_roots=[tmp_path],
+    )
+    assert custom["params"]["roughness"] == pytest.approx(0.4)
+    assert custom["params"]["metallic"] == pytest.approx(0.7)
+
+    with pytest.raises(ValidationError):
+        validate_blender_operation({"action": "create_pbr_material", "params": {"preset": "liquid_gold"}})
+    with pytest.raises(ValidationError):
+        validate_blender_operation({"action": "create_pbr_material", "params": {"base_color": [2, 0, 0, 1]}})
+    with pytest.raises(ValidationError):
+        validate_blender_operation({"action": "create_pbr_material", "params": {"emission_color": [0, 0, float("nan"), 1]}})
+    with pytest.raises(ValidationError):
+        validate_blender_operation({"action": "create_pbr_material", "params": {"roughness": float("inf")}})
