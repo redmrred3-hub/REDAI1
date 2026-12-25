@@ -284,7 +284,9 @@ class HunyuanImageTo3DEngine:
     def _prepare_image(self, image_path: Path, remove_background: bool) -> Image.Image:
         img = _load_validated_input_image(image_path)
         has_transparency = False
-        if img.mode == "RGBA":
+        has_alpha = "A" in img.getbands() or "transparency" in img.info
+        if has_alpha:
+            img = img.convert("RGBA")
             alpha_min, _ = img.getextrema()[3]
             has_transparency = alpha_min < 250
 
