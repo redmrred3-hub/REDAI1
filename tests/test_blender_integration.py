@@ -928,7 +928,6 @@ def test_animation_dependencies_precede_standard_export():
         {"action": "create_armature", "params": {"name": "Hero_Rig"}},
         {"action": "animate_object", "params": {"target": "Hero_Rig", "preset": "wave"}},
         {"action": "bake_animation", "params": {"target": "Hero_Rig"}},
-        {"action": "prepare_unreal_export", "params": {"target": "Hero"}},
         {"action": "export_asset", "params": {"target": "Hero"}},
     ], exclusions=set())
     by_action = {step.action: step for step in steps}

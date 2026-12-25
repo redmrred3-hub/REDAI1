@@ -12,7 +12,6 @@ This report separates implemented subsystems, automated CPU verification, and ru
 - **Terrain:** `engines/terrain/` — Z-up LOD meshes, biome masks/textures, collision surfaces, deterministic vegetation instances and export manifests.
 - **Rigging/animation:** `engines/animation/` — CPU skeleton and weight bundles, animation evaluation, procedural clips, retargeting and preview manifests.
 - **Blender preparation:** `blender/` — allowlisted operation planning, bridge client/server and execution validation.
-- **Unreal preparation:** `exports/unreal_exporter.py` — GLB/OBJ bundles, naming/scale/UV checks and UE 5.8 import reports.
 - **Library/recovery:** `model_library/`, `storage/` — asset catalog, history, checkpoints and verified backup/restore.
 
 ## 2. Automated CPU regression — PASS
@@ -28,14 +27,14 @@ GitHub Actions run **51724202052** completed successfully on Python 3.11.
 | `tests/test_intelligence.py` | 3 |
 | `tests/test_terrain_engine.py` | 7 |
 | `tests/test_animation_engine.py` | 11 |
-| `tests/test_blender_and_unreal.py` | 23 |
+| `tests/test_blender_integration.py` | Blender operations, rigging, animation and export |
 | `tests/test_browser_interface.py` | 2 |
 | `tests/test_runtime_launchers.py` | 3 |
 | `tests/test_full_integration.py` | 1 |
 | `tests/test_library_and_recovery.py` | 2 |
 | **Total** | **77** |
 
-The passing regressions cover Hunyuan Paint cleanup after constructor failure, missing Blender bake-output fallback, fail-closed glTF metadata inspection, percent-encoded glTF URI dependency copying, traversal rejection, and Kaggle GPU launcher cleanup. All 10 GitHub Actions jobs passed. These are CPU tests and mocks; they do not prove real Hunyuan inference, live Blender execution, or Unreal Editor import.
+Earlier regression results covered Hunyuan Paint cleanup, Blender bake-output fallback, glTF metadata inspection, path safety, and Kaggle launcher cleanup. These are CPU tests and mocks; they do not prove real Hunyuan inference or live Blender execution.
 
 ## Latest build changes (not runtime-verified)
 
@@ -57,11 +56,10 @@ Run in the configured Kaggle GPU session:
 python scripts/kaggle_shape_smoke_test.py --image /kaggle/working/input.png
 ```
 
-## 4. Blender and Unreal runtime boundaries
+## 4. Blender runtime boundary
 
 - Blender operation validation and socket round-trip are verified against a mock TCP bridge server. **Live execution inside Blender 5.1.1 has not been verified.**
 - CPU skeleton hierarchies are now serialized into custom Blender armature operations; optional compressed NPZ weights are validated and assigned to Blender vertex groups. The bridge has a structured animation-clip action that creates per-bone location/quaternion keyframes in a Blender Action. The Blender export action includes animation for GLB/FBX. These paths are CPU-tested and statically validated, but still require live Blender runtime verification.
-- Unreal preparation creates validated GLB/OBJ bundles and reports. **Live Unreal Engine 5.8 Editor import is not verified.**
 
 ## 5. Verification summary
 
@@ -70,7 +68,6 @@ python scripts/kaggle_shape_smoke_test.py --image /kaggle/working/input.png
 - **Mocked Hunyuan adapter and CPU geometry/PBR:** PASS in CI.
 - **Real Hunyuan3D-2.1 GPU generation:** pending Kaggle runtime.
 - **Live Blender 5.1.1 operations:** pending Blender runtime.
-- **Live Unreal Engine 5.8 import:** pending Unreal Editor runtime.
 
 Do not treat the project as fully runtime-verified until the real Kaggle generation smoke test completes successfully.
 
@@ -78,6 +75,5 @@ Do not treat the project as fully runtime-verified until the real Kaggle generat
 
 - `notebooks/RED_AI_Hunyuan3D21_Kaggle_GPU_Smoke_Test.ipynb`: checks the attached model dataset and CUDA, prepares the pinned Hunyuan source, creates a smoke input, and runs the actual Hunyuan3D-2.1 shape inference script. It does not replace the preinstalled PyTorch/CUDA stack.
 - `scripts/blender_live_smoke_test.py`: runs an isolated live Blender GLB export/import round trip without opening or overwriting a user's project file.
-- `scripts/unreal_live_import_smoke.py`: imports a supplied GLB from inside Unreal Editor and verifies that imported assets exist. It requires the Editor Python support and GLTF/Interchange importer.
 
-**Important:** preparing these launchers is build work, not runtime testing. None has been executed in Kaggle, Blender, or Unreal Editor yet.
+**Important:** preparing these launchers is build work, not runtime testing. No real Hunyuan GPU inference or live Blender execution is claimed.

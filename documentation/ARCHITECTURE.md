@@ -18,7 +18,7 @@ RED-AI-CORE/
 │   ├── recovery.py                # Automatic CUDA OOM cache clear & conservative retry
 │   └── task_manager.py            # ThreadPool async/sync task queue with progress
 ├── intelligence/
-│   ├── classifier.py              # Intent classification (text_to_3d, image_to_3d, geometry, materials, blender, unreal)
+│   ├── classifier.py              # Intent classification (text_to_3d, image_to_3d, geometry, materials, blender)
 │   ├── extractor.py               # Style, archetype, material preset, and dimension parser
 │   ├── context_manager.py         # Session context tracking active image/mesh/Blender objects
 │   └── planner.py                 # UnderstandingEngine: model selection, execution plans, validation
@@ -36,7 +36,7 @@ RED-AI-CORE/
 │   │   ├── bridge_server.py       # Blender 5.1 TCP server using bpy.app.timers main-thread queue
 │   │   └── client.py              # Socket client
 │   └── controller/manager.py      # BlenderController: executable detection, launch, batch execution, recovery
-├── exports/unreal_exporter.py     # Unreal Engine 5.8 scale/naming/UV validation & bundle exporter
+├── exports/                       # Standard interchange formats (GLB/FBX/OBJ/STL)
 ├── model_library/library_manager.py # SQLite + JSON sidecar asset catalog & export history
 ├── storage/recovery_manager.py    # Checkpoints, SHA256 ZIP backups, Zip-Slip-safe restore, Kaggle disk monitor
 ├── browser/
