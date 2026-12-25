@@ -19,7 +19,7 @@ def main() -> int:
         "background": bool(bpy.app.background),
         "tests": {},
     }
-    if bpy.app.version < (5, 1, 0):
+    if not bpy.app.background:\n        report["status"] = "BLOCKED"\n        report["error"] = "Run this smoke test in a separate Blender --background process; it intentionally refuses to reset an interactive user scene."\n        print("RED_AI_BLENDER_SMOKE_RESULT")\n        print(json.dumps(report, indent=2))\n        return 3\n    if bpy.app.version < (5, 1, 0):
         report["status"] = "FAIL"
         report["error"] = "Blender 5.1 or newer is required."
         print(json.dumps(report, indent=2))
