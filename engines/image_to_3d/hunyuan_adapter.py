@@ -247,7 +247,10 @@ class HunyuanImageTo3DEngine:
             subfolder=subfolder,
             use_safetensors=False,
             variant="fp16",
-            device="cuda",
+            # Load checkpoint tensors into system RAM first. Moving the complete
+            # DiT to a 14 GB T4 before offload hooks are installed can create a
+            # needless peak-VRAM allocation during model construction.
+            device="cpu",
             dtype=torch.float16,
         )
 
