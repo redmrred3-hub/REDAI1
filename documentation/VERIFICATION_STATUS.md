@@ -17,9 +17,9 @@ This report separates implemented subsystems, automated CPU verification, and ru
 
 ## 2. Automated CPU regression — PASS
 
-GitHub Actions run **51723985078** completed successfully on Python 3.11.
+GitHub Actions run **51724202052** completed successfully on Python 3.11.
 
-**76 tests passed across 10 suites:**
+**77 tests passed across 10 suites:**
 
 | Test file | Passed |
 |---|---:|
@@ -28,14 +28,14 @@ GitHub Actions run **51723985078** completed successfully on Python 3.11.
 | `tests/test_intelligence.py` | 3 |
 | `tests/test_terrain_engine.py` | 7 |
 | `tests/test_animation_engine.py` | 11 |
-| `tests/test_blender_and_unreal.py` | 22 |
+| `tests/test_blender_and_unreal.py` | 23 |
 | `tests/test_browser_interface.py` | 2 |
 | `tests/test_runtime_launchers.py` | 3 |
 | `tests/test_full_integration.py` | 1 |
 | `tests/test_library_and_recovery.py` | 2 |
-| **Total** | **76** |
+| **Total** | **77** |
 
-The passing regressions cover Hunyuan Paint cleanup after constructor failure, missing Blender bake-output fallback, fail-closed glTF metadata inspection, URI-safe dependency bundling, and Kaggle GPU launcher cleanup. All 10 GitHub Actions jobs passed. These are CPU tests and mocks; they do not prove real Hunyuan inference, live Blender execution, or Unreal Editor import.
+The passing regressions cover Hunyuan Paint cleanup after constructor failure, missing Blender bake-output fallback, fail-closed glTF metadata inspection, percent-encoded glTF URI dependency copying, traversal rejection, and Kaggle GPU launcher cleanup. All 10 GitHub Actions jobs passed. These are CPU tests and mocks; they do not prove real Hunyuan inference, live Blender execution, or Unreal Editor import.
 
 ## 3. Hunyuan3D-2.1 GPU verification — NOT YET RUN
 
@@ -59,7 +59,7 @@ python scripts/kaggle_shape_smoke_test.py --image /kaggle/working/input.png
 
 ## 5. Verification summary
 
-- **CPU regression:** PASS — 76/76 tests (GitHub Actions run 51723985078).
+- **CPU regression:** PASS — 77/77 tests (GitHub Actions run 51724202052).
 - **Browser/API construction:** PASS in CI.
 - **Mocked Hunyuan adapter and CPU geometry/PBR:** PASS in CI.
 - **Real Hunyuan3D-2.1 GPU generation:** pending Kaggle runtime.
