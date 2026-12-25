@@ -422,56 +422,56 @@ class HunyuanImageTo3DEngine:
             self.core.tasks.update_progress(task_id, 30.0, "loading_hunyuan3d")
 
         t0 = time.perf_counter()
-        pipeline = self.core.models.acquire(self.MODEL_NAME, require_cuda=True)
+        with self.core.models.lease(self.MODEL_NAME, require_cuda=True) as pipeline:
 
-        low_vram = bool(self.core.config.get("gpu.low_vram_mode", True))
-        unload_after = bool(self.core.config.get("gpu.unload_to_cpu_after_inference", True))
+            low_vram = bool(self.core.config.get("gpu.low_vram_mode", True))
+            unload_after = bool(self.core.config.get("gpu.unload_to_cpu_after_inference", True))
 
-        def _infer(steps: int, guidance: float, octree_resolution: int, num_chunks: int):
-            import torch
+            def _infer(steps: int, guidance: float, octree_resolution: int, num_chunks: int):
+                import torch
 
-            if low_vram and not getattr(pipeline, "_redai_cpu_offload", False):
-                _move_pipeline_device(pipeline, "cuda")
+                if low_vram and not getattr(pipeline, "_redai_cpu_offload", False):
+                    _move_pipeline_device(pipeline, "cuda")
 
-            gen = torch.Generator(device="cuda").manual_seed(seed_val)
-            inf_ctx = torch.inference_mode() if hasattr(torch, "inference_mode") else contextlib.nullcontext()
-            with inf_ctx:
-                result = pipeline(
-                    image=prepared_image,
-                    num_inference_steps=steps,
-                    guidance_scale=guidance,
-                    generator=gen,
-                    octree_resolution=octree_resolution,
-                    num_chunks=num_chunks,
-                    output_type="trimesh",
-                    enable_pbar=True,
+                gen = torch.Generator(device="cuda").manual_seed(seed_val)
+                inf_ctx = torch.inference_mode() if hasattr(torch, "inference_mode") else contextlib.nullcontext()
+                with inf_ctx:
+                    result = pipeline(
+                        image=prepared_image,
+                        num_inference_steps=steps,
+                        guidance_scale=guidance,
+                        generator=gen,
+                        octree_resolution=octree_resolution,
+                        num_chunks=num_chunks,
+                        output_type="trimesh",
+                        enable_pbar=True,
+                    )
+                mesh = result[0]
+                del result
+                if isinstance(mesh, (list, tuple)):
+                    mesh = mesh[0]
+                if not hasattr(mesh, "export"):
+                    raise GenerationError(f"Unexpected mesh output type from Hunyuan3D-2.1: {type(mesh).__name__}")
+                return mesh
+
+            if task_id:
+                self.core.tasks.update_progress(task_id, 55.0, "generating_shape")
+
+            try:
+                mesh, recovery_info = self.core.recovery.run_with_gpu_recovery(
+                    _infer,
+                    {
+                        "steps": steps_val,
+                        "guidance": guidance_val,
+                        "octree_resolution": octree_val,
+                        "num_chunks": chunks_val,
+                    },
                 )
-            mesh = result[0]
-            del result
-            if isinstance(mesh, (list, tuple)):
-                mesh = mesh[0]
-            if not hasattr(mesh, "export"):
-                raise GenerationError(f"Unexpected mesh output type from Hunyuan3D-2.1: {type(mesh).__name__}")
-            return mesh
-
-        if task_id:
-            self.core.tasks.update_progress(task_id, 55.0, "generating_shape")
-
-        try:
-            mesh, recovery_info = self.core.recovery.run_with_gpu_recovery(
-                _infer,
-                {
-                    "steps": steps_val,
-                    "guidance": guidance_val,
-                    "octree_resolution": octree_val,
-                    "num_chunks": chunks_val,
-                },
-            )
-        finally:
-            if (low_vram or unload_after) and not getattr(pipeline, "_redai_cpu_offload", False):
-                # Keep weights warm in CPU RAM while immediately freeing CUDA VRAM after inference
-                _move_pipeline_device(pipeline, "cpu")
-            self.core.models.clear_cuda_cache()
+            finally:
+                if (low_vram or unload_after) and not getattr(pipeline, "_redai_cpu_offload", False):
+                    # Keep weights warm in CPU RAM while immediately freeing CUDA VRAM after inference
+                    _move_pipeline_device(pipeline, "cpu")
+                self.core.models.clear_cuda_cache()
 
         out_dir = self.core.config.path("output_dir")
         out_dir.mkdir(parents=True, exist_ok=True)
