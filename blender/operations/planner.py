@@ -704,7 +704,7 @@ class TaskPlanningEngine:
             # The default biped rig has an explicit left-arm bone. Bind a wave
             # to that bone instead of relying on the bridge's last-bone fallback.
             if parsed.wants_rig and parsed.rig_preset == "biped_simple" and parsed.animation_type == "wave":
-                animation_params["bone_name"] = "Arm.L"
+                animation_params["bone_name"] = "upperarm_l"
             raw_steps.append({
                 "action": "animate_object",
                 "params": animation_params,

@@ -664,9 +664,9 @@ def test_rigged_wave_targets_named_biped_arm_bone(isolated_core):
         if op["action"] == "animate_object"
     )
     assert animation["params"]["target"].endswith("_Rig")
-    assert animation["params"]["bone_name"] == "Arm.L"
+    assert animation["params"]["bone_name"] == "upperarm_l"
     validated = validate_blender_operation(animation)
-    assert validated["params"]["bone_name"] == "Arm.L"
+    assert validated["params"]["bone_name"] == "upperarm_l"
 
 
 def test_apply_animation_clip_schema_validation():
