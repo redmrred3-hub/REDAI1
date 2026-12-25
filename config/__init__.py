@@ -4,6 +4,7 @@ from __future__ import annotations
 import copy
 import os
 from pathlib import Path
+import tempfile
 from typing import Any, Dict, Optional
 
 import yaml
@@ -133,7 +134,14 @@ class ConfigManager:
         if os.environ.get("RED_AI_BLENDER_HOST"):
             blender_cfg["host"] = os.environ["RED_AI_BLENDER_HOST"]
         if os.environ.get("RED_AI_BLENDER_PORT"):
-            blender_cfg["port"] = int(os.environ["RED_AI_BLENDER_PORT"])
+            raw_port = os.environ["RED_AI_BLENDER_PORT"].strip()
+            try:
+                port = int(raw_port)
+            except (TypeError, ValueError, OverflowError) as exc:
+                raise ValueError("RED_AI_BLENDER_PORT must be an integer from 1 to 65535.") from exc
+            if not 1 <= port <= 65535:
+                raise ValueError("RED_AI_BLENDER_PORT must be an integer from 1 to 65535.")
+            blender_cfg["port"] = port
 
         return cfg
 
@@ -177,17 +185,39 @@ class ConfigManager:
             created[key] = str(target)
         return created
 
+    @staticmethod
+    def _safe_dataset_relative_path(value: Any, label: str) -> Path:
+        raw = str(value or "").replace("\\", "/").strip()
+        candidate = Path(raw)
+        if (
+            not raw
+            or candidate.is_absolute()
+            or raw.startswith("//")
+            or (len(raw) >= 2 and raw[1] == ":")
+            or ".." in candidate.parts
+        ):
+            raise ValueError(f"datasets.{label} must be a safe relative path beneath the dataset root.")
+        return candidate
+
     def dataset_paths(self) -> Dict[str, Path]:
         root_value = self.get("datasets.hunyuan3d_2_1_root")
-        ds_root = Path(str(root_value)) if root_value else (
+        ds_root = Path(str(root_value)).expanduser().resolve() if root_value else (
             Path("/kaggle/input") if self.environment == "kaggle" else self.path("model_library_dir") / "Hunyuan3D-2.1"
         )
-        subfolder = str(self.get("datasets.shape_subfolder", "hunyuan3d-dit-v2-1"))
-        ckpt_name = str(self.get("datasets.shape_checkpoint_name", "model.fp16.ckpt"))
-        cfg_name = str(self.get("datasets.shape_config_name", "config.yaml"))
-        paint_sub = str(self.get("datasets.paint_subfolder", "hunyuan3d-paint-pbr-v2-1"))
+        subfolder = self._safe_dataset_relative_path(
+            self.get("datasets.shape_subfolder", "hunyuan3d-dit-v2-1"), "shape_subfolder"
+        )
+        ckpt_name = self._safe_dataset_relative_path(
+            self.get("datasets.shape_checkpoint_name", "model.fp16.ckpt"), "shape_checkpoint_name"
+        )
+        cfg_name = self._safe_dataset_relative_path(
+            self.get("datasets.shape_config_name", "config.yaml"), "shape_config_name"
+        )
+        paint_sub = self._safe_dataset_relative_path(
+            self.get("datasets.paint_subfolder", "hunyuan3d-paint-pbr-v2-1"), "paint_subfolder"
+        )
         repo_value = self.get("datasets.hunyuan3d_repo_path")
-        repo_path = Path(str(repo_value)) if repo_value else self.path("third_party_dir") / "Hunyuan3D-2.1"
+        repo_path = Path(str(repo_value)).expanduser().resolve() if repo_value else self.path("third_party_dir") / "Hunyuan3D-2.1"
         return {
             "dataset_root": ds_root,
             "shape_checkpoint": ds_root / subfolder / ckpt_name,
@@ -199,8 +229,25 @@ class ConfigManager:
     def save_user_config(self, target_path: Optional[Path | str] = None) -> Path:
         dest = Path(target_path) if target_path else self.path("storage_dir") / "active_config.yaml"
         dest.parent.mkdir(parents=True, exist_ok=True)
-        with dest.open("w", encoding="utf-8") as handle:
-            yaml.safe_dump(self.data, handle, sort_keys=False)
+        temp_path: Optional[Path] = None
+        try:
+            with tempfile.NamedTemporaryFile(
+                mode="w",
+                encoding="utf-8",
+                dir=dest.parent,
+                prefix=f".{dest.name}.",
+                suffix=".tmp",
+                delete=False,
+            ) as handle:
+                temp_path = Path(handle.name)
+                yaml.safe_dump(self.data, handle, sort_keys=False)
+                handle.flush()
+                os.fsync(handle.fileno())
+            os.replace(temp_path, dest)
+        except Exception:
+            if temp_path is not None:
+                temp_path.unlink(missing_ok=True)
+            raise
         return dest
 
     def to_dict(self) -> Dict[str, Any]:
