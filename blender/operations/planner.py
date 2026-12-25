@@ -32,6 +32,7 @@ _STAGE_RANK = {
     "bake_textures": 70,
     "create_armature": 75,
     "animate_object": 80,
+    "apply_animation_clip": 81,
     "bake_animation": 85,
     "organize_scene": 88,
     "setup_lighting": 90,
@@ -370,12 +371,18 @@ class DependencyResolver:
                 deps.append(last_by_action["unwrap_uvs"])
             if act == "animate_object" and "create_armature" in last_by_action:
                 deps.append(last_by_action["create_armature"])
-            if act == "bake_animation" and "animate_object" in last_by_action:
-                deps.append(last_by_action["animate_object"])
-                if "create_armature" in last_by_action:
+            if act == "apply_animation_clip" and "create_armature" in last_by_action:
+                deps.append(last_by_action["create_armature"])
+            if act == "bake_animation":
+                for animation_act in ("animate_object", "apply_animation_clip"):
+                    if animation_act in last_by_action:
+                        deps.append(last_by_action[animation_act])
+                if "create_armature" in last_by_action and last_by_action["create_armature"] not in deps:
                     deps.append(last_by_action["create_armature"])
-            if act in {"prepare_unreal_export", "export_asset"} and "bake_animation" in last_by_action:
-                deps.append(last_by_action["bake_animation"])
+            if act in {"prepare_unreal_export", "export_asset"}:
+                for animation_act in ("apply_animation_clip", "bake_animation"):
+                    if animation_act in last_by_action and last_by_action[animation_act] not in deps:
+                        deps.append(last_by_action[animation_act])
             if act == "render_preview":
                 for req in ("setup_camera", "setup_lighting"):
                     if req in last_by_action:
