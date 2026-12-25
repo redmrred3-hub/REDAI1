@@ -39,7 +39,7 @@ The passing regressions cover Hunyuan Paint cleanup after constructor failure, m
 
 ## Latest build changes (not runtime-verified)
 
-The current `main` branch additionally contains exclusive GPU model lifecycle leases, model-aware T2I fallback settings, stricter Hunyuan parameter/config validation, CPU-first Hunyuan checkpoint loading, durable active-config persistence, dataset subpath traversal checks, and failure-safe Model Library registration. Studio now displays the actual T2I model used.
+The current `main` branch additionally contains exclusive GPU model lifecycle leases, model-aware T2I fallback settings, stricter Hunyuan parameter/config validation, CPU-first Hunyuan checkpoint loading, durable active-config persistence, dataset subpath traversal checks, and failure-safe Model Library registration. Studio now displays the actual T2I model used. The Kaggle bootstrap/runner now verifies and updates only `main`; the runner does not automatically execute the final test or health-check phase.
 
 No new tests or live runtime checks were run for these latest commits. The earlier CPU regression result below applies to the commit tested by that historical GitHub Actions run, not automatically to every subsequent change.
 
