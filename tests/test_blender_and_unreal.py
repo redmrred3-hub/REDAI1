@@ -918,3 +918,5 @@ def test_natural_language_material_presets_reach_blender_bridge(isolated_core):
         assert spec["preset"] == preset, (prompt, spec)
         operation = validate_blender_operation({"action": "create_pbr_material", "params": spec})
         assert operation["params"]["preset"] == preset
+    with pytest.raises(ValidationError):
+        validate_blender_operation({"action": "create_pbr_material", "params": {"preset": "glass", "transmission": 1.5}})
