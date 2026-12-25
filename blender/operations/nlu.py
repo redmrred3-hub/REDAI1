@@ -355,7 +355,7 @@ class IntentUnderstandingEngine:
                 r"(?:the\s+|my\s+)?([A-Za-z][A-Za-z0-9_.\-]*)\b",
                 low,
             )
-            if tm and tm.group(1).lower() not in {"model", "object", "mesh", "asset", "same", "other", "it", "that", "this", "edges", "left", "right", "up", "down", "unreal", "sharp", "dark"}:
+            if tm and tm.group(1).lower() not in {"model", "object", "mesh", "asset", "same", "other", "it", "that", "this", "edges", "left", "right", "up", "down", "sharp", "dark"}:
                 target_hint = tm.group(1)
         if not target_hint:
             known_tm = re.search(
