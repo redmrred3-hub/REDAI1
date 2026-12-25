@@ -379,47 +379,47 @@ class TextTo3DEngine:
 
         import torch
 
-        pipe = self.core.models.acquire(self.T2I_MODEL_NAME, require_cuda=True)
-        try:
-            if enhance_prompt:
-                styled_prompt = enhance_3d_prompt(
-                    prompt=prompt,
-                    style=style,
-                    archetype=archetype,
-                    material_preset=material_preset,
-                )
-            else:
-                styled_prompt = prompt
+        with self.core.models.lease(self.T2I_MODEL_NAME, require_cuda=True) as pipe:
+            try:
+                if enhance_prompt:
+                    styled_prompt = enhance_3d_prompt(
+                        prompt=prompt,
+                        style=style,
+                        archetype=archetype,
+                        material_preset=material_preset,
+                    )
+                else:
+                    styled_prompt = prompt
 
-            if turbo:
-                neg_prompt = None
-            else:
-                neg_prompt = "cropped, cut off, multiple objects, cluttered background, ground shadow, text, blurry, low quality"
+                if turbo:
+                    neg_prompt = None
+                else:
+                    neg_prompt = "cropped, cut off, multiple objects, cluttered background, ground shadow, text, blurry, low quality"
 
-            gen = torch.Generator(device="cuda").manual_seed(seed)
+                gen = torch.Generator(device="cuda").manual_seed(seed)
 
-            inf_ctx = torch.inference_mode() if hasattr(torch, "inference_mode") else contextlib.nullcontext()
-            call_kw: Dict[str, Any] = {
-                "prompt": styled_prompt,
-                "num_inference_steps": steps,
-                "guidance_scale": guidance,
-                "width": width,
-                "height": height,
-                "generator": gen,
-            }
-            if neg_prompt is not None:
-                call_kw["negative_prompt"] = neg_prompt
-            with inf_ctx:
-                generated = pipe(**call_kw)
-            images = getattr(generated, "images", None)
-            if not images or not isinstance(images[0], Image.Image):
-                raise GenerationError("Text-to-image model returned no valid PIL image.", code="INVALID_T2I_OUTPUT")
-            image = images[0].convert("RGB")
-        finally:
-            # Release the large T2I model before Hunyuan shape inference, even
-            # when prompt enhancement, generator setup, or inference fails.
-            self.core.models.unload(self.T2I_MODEL_NAME)
-            self.core.models.clear_cuda_cache()
+                inf_ctx = torch.inference_mode() if hasattr(torch, "inference_mode") else contextlib.nullcontext()
+                call_kw: Dict[str, Any] = {
+                    "prompt": styled_prompt,
+                    "num_inference_steps": steps,
+                    "guidance_scale": guidance,
+                    "width": width,
+                    "height": height,
+                    "generator": gen,
+                }
+                if neg_prompt is not None:
+                    call_kw["negative_prompt"] = neg_prompt
+                with inf_ctx:
+                    generated = pipe(**call_kw)
+                images = getattr(generated, "images", None)
+                if not images or not isinstance(images[0], Image.Image):
+                    raise GenerationError("Text-to-image model returned no valid PIL image.", code="INVALID_T2I_OUTPUT")
+                image = images[0].convert("RGB")
+            finally:
+                # Release the large T2I model before Hunyuan shape inference, even
+                # when prompt enhancement, generator setup, or inference fails.
+                self.core.models.unload(self.T2I_MODEL_NAME)
+                self.core.models.clear_cuda_cache()
 
         assets_dir = self.core.config.path("assets_dir")
         assets_dir.mkdir(parents=True, exist_ok=True)
