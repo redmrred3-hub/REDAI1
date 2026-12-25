@@ -500,6 +500,32 @@ class TextTo3DEngine:
         guidance_val = None if guidance is None else _bounded_float("guidance", guidance, 7.5, 0.0, 20.0)
         if allow_procedural_fallback is not None and not isinstance(allow_procedural_fallback, bool):
             raise GenerationError("allow_procedural_fallback must be a boolean.", code="INVALID_GENERATION_PARAMETER")
+        if not isinstance(project_colors, bool) or not isinstance(enhance_prompt, bool):
+            raise GenerationError("project_colors and enhance_prompt must be booleans.", code="INVALID_GENERATION_PARAMETER")
+
+        dims = dimensions if dimensions is not None else parsed.get("dimensions")
+        if dims is not None:
+            if not isinstance(dims, dict):
+                raise GenerationError("dimensions must be a mapping of width_m, depth_m, and height_m.", code="INVALID_DIMENSIONS")
+            allowed_dimensions = {"width_m", "depth_m", "height_m"}
+            unknown_dimensions = set(dims) - allowed_dimensions
+            if unknown_dimensions:
+                raise GenerationError(
+                    f"Unsupported dimension key(s): {', '.join(sorted(map(str, unknown_dimensions)))}.",
+                    code="INVALID_DIMENSIONS",
+                )
+            normalized_dims: Dict[str, float] = {}
+            for key, value in dims.items():
+                if isinstance(value, bool):
+                    raise GenerationError(f"{key} must be a finite number from 0.01 to 1000 metres.", code="INVALID_DIMENSIONS")
+                try:
+                    parsed_dimension = float(value)
+                except (TypeError, ValueError, OverflowError) as exc:
+                    raise GenerationError(f"{key} must be a finite number from 0.01 to 1000 metres.", code="INVALID_DIMENSIONS") from exc
+                if not np.isfinite(parsed_dimension) or not 0.01 <= parsed_dimension <= 1000.0:
+                    raise GenerationError(f"{key} must be a finite number from 0.01 to 1000 metres.", code="INVALID_DIMENSIONS")
+                normalized_dims[key] = parsed_dimension
+            dims = normalized_dims
 
         allow_fallback = (
             bool(self.core.config.get("generation.text_to_image.allow_procedural_fallback", self.core.config.get("text_to_3d.allow_procedural_fallback", True)))
@@ -577,7 +603,6 @@ class TextTo3DEngine:
         if task_id:
             self.core.tasks.update_progress(task_id, 50.0, "procedural_mesh_fallback")
 
-        dims = dimensions or parsed.get("dimensions")
         mesh = build_procedural_mesh(prompt=prompt, archetype=parsed["archetype"], dimensions=dims)
 
         out_dir = self.core.config.path("output_dir")
