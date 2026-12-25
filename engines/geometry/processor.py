@@ -13,6 +13,17 @@ from core.exceptions import ValidationError
 log = logging.getLogger("red_ai.geometry")
 
 
+def _unique_export_stem(output_dir: Path, requested_stem: str, formats: List[str]) -> str:
+    """Choose a stem unused by all requested geometry formats and sidecars."""
+    candidate = requested_stem
+    suffix = 2
+    normalized = {str(fmt).lower().lstrip(".") for fmt in formats}
+    while any((output_dir / f"{candidate}.{fmt}").exists() for fmt in normalized) or any(output_dir.glob(f"{candidate}_*")):
+        candidate = f"{requested_stem}_{suffix}"
+        suffix += 1
+    return candidate
+
+
 class MeshProcessingEngine:
     """Validates, repairs, UV-unwraps, decimates, and exports 3D meshes."""
 
@@ -419,8 +430,14 @@ class MeshProcessingEngine:
 
         after_stats = self.inspect(processed)
 
-        base_out = Path(output_path) if output_path else (self.core.config.path("exports_dir") / f"{src.stem}_processed.glb")
-        formats = export_formats or [base_out.suffix.lstrip(".") or "glb"]
+        formats = export_formats or [Path(output_path).suffix.lstrip(".") if output_path else "glb"]
+        if output_path:
+            base_out = Path(output_path)
+        else:
+            export_root = self.core.config.path("exports_dir")
+            export_root.mkdir(parents=True, exist_ok=True)
+            unique_stem = _unique_export_stem(export_root, f"{src.stem}_processed", formats)
+            base_out = export_root / f"{unique_stem}.glb"
         exports: Dict[str, Any] = {}
         for fmt in formats:
             target = base_out.with_suffix(f".{fmt.lower()}")
