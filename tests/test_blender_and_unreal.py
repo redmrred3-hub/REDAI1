@@ -735,6 +735,32 @@ def test_apply_animation_clip_schema_validation():
         })
     assert interpolation_error.value.code == "INVALID_ANIMATION_INTERPOLATION"
 
+    with pytest.raises(ValidationError) as numeric_error:
+        validate_blender_operation({
+            "action": "apply_animation_clip",
+            "params": {"target": "Armature", "tracks": {
+                "root": [["not-a-number", 0, 0, 0, 0, 0, 1]],
+            }},
+        })
+    assert numeric_error.value.code == "INVALID_ANIMATION_SAMPLE"
+
+    for timing in (
+        {"frame_start": "invalid"},
+        {"fps": "invalid"},
+        {"frame_start": 0},
+        {"frame_start": 1_000_001},
+        {"fps": 11},
+        {"fps": 121},
+    ):
+        with pytest.raises(ValidationError) as timing_error:
+            validate_blender_operation({
+                "action": "apply_animation_clip",
+                "params": {"target": "Armature", "tracks": {
+                    "root": [[0, 0, 0, 0, 0, 0, 1]],
+                }, **timing},
+            })
+        assert timing_error.value.code == "INVALID_ANIMATION_TIMING"
+
     # Whitespace-normalized names must not silently overwrite one another.
     with pytest.raises(ValidationError) as exc_info:
         validate_blender_operation({
