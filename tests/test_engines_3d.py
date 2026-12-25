@@ -381,7 +381,7 @@ def test_texture_bake_rejects_missing_blender_outputs_and_uses_cpu_fallback(isol
             {"status": "ok", "saved_files": {"AO": str(tmp_path / "missing_ao.png")}},
         ],
     }
-    isolated_core.blender_controller = controller
+    isolated_core._blender_controller = controller
     fallback = {
         "engine": "RED_AI_PBR_Engine",
         "glb_path": str(tmp_path / "cpu_fallback.glb"),
