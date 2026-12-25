@@ -16,6 +16,8 @@ if str(ROOT) not in sys.path:
 import gradio as gr
 from core import RedAIError, get_core
 from engines.texture.pbr_generator import MATERIAL_PRESETS
+from integrations.humanoit import configure_humanoit, inspect_glb2, inspect_humanoit, launch_humanoit
+from integrations.kimodo_cpp import inspect_kimodo_cpp, launch_kimodo_demo, retarget_kimodo_to_character
 
 RED_AI_LOGO = """
 <svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -557,6 +559,112 @@ def build_gradio_interface():
                 note="The clip, preview data, rig bundle, and Blender execution plan are saved. A skinned animated GLB requires the Blender execution stage.",
             )
             return result["animation_clip"], result["blender_plan"], card, json.dumps(result, indent=2)
+        except Exception as exc:
+            raise gr.Error(f"{type(exc).__name__}: {exc}")
+
+    def _refresh_character_integrations():
+        humanoit = inspect_humanoit(core.config)
+        kimodo = inspect_kimodo_cpp(core.config)
+        payload = {"humanoit": humanoit, "kimodo_cpp": kimodo}
+        card = _render_result_card(
+            "Character & Motion Tool Status",
+            [
+                ("Humanoit", "Ready" if humanoit.get("can_launch") else "Setup required / remote"),
+                ("Node.js", humanoit.get("node_version")),
+                ("kimodo.cpp", "Ready" if kimodo.get("ready_to_launch") else "Setup required"),
+                ("Go", kimodo.get("go_version")),
+            ],
+            note="Read-only inspection. No repositories, weights, characters, or animations are downloaded or generated.",
+        )
+        return card, json.dumps(payload, indent=2)
+
+    def _save_character_tool_paths(h_path, h_url, k_path, k_models, k_port):
+        try:
+            configure_humanoit(core.config, str(h_path or ""), str(h_url or "http://127.0.0.1:5848/editor"))
+            core.config.set("integrations.kimodo_cpp.repository_path", str(k_path or "").strip())
+            core.config.set("integrations.kimodo_cpp.models_path", str(k_models or "").strip())
+            core.config.set("integrations.kimodo_cpp.port", int(k_port))
+            saved = core.config.save_user_config()
+            card, payload = _refresh_character_integrations()
+            return card, payload, f"Saved integration settings to {saved}"
+        except Exception as exc:
+            raise gr.Error(f"{type(exc).__name__}: {exc}")
+
+    def _launch_humanoit_editor():
+        try:
+            result = launch_humanoit(core.config)
+            card = _render_result_card(
+                "Humanoit Editor",
+                [("Started", result.get("started")), ("PID", result.get("pid") or "-"), ("URL", result.get("url"))],
+                note="This starts the already-installed local editor only. It does not run the publisher setup or download character assets.",
+            )
+            return card, json.dumps(result, indent=2)
+        except Exception as exc:
+            raise gr.Error(f"{type(exc).__name__}: {exc}")
+
+    def _launch_kimodo_motion_demo():
+        try:
+            result = launch_kimodo_demo(core.config)
+            card = _render_result_card(
+                "kimodo.cpp Motion Demo",
+                [("Started", result.get("started")), ("PID", result.get("pid") or "-"), ("URL", result.get("url"))],
+                note="The demo server starts only. Motion generation happens only after the user opens the demo and submits a prompt.",
+            )
+            return card, json.dumps(result, indent=2)
+        except Exception as exc:
+            raise gr.Error(f"{type(exc).__name__}: {exc}")
+
+    def _import_humanoit_character(file_obj, project_name):
+        target = _resolve_file(file_obj)
+        if not target:
+            raise gr.Error("Upload a Humanoit rigged character GLB first.")
+        try:
+            glb_report = inspect_glb2(target)
+            record = core.library.register_asset(
+                name=Path(target).stem,
+                source_type="humanoit_character",
+                mesh_path=target,
+                project=(str(project_name or "").strip() or None),
+                tags=["character", "humanoit", "rigged" if glb_report.get("has_rig") else "static"],
+                metadata={"character_authoring": "Humanoit", "gltf": glb_report},
+            )
+            card = _render_result_card(
+                "Humanoit Character Imported",
+                [
+                    ("Asset ID", record["asset_id"]),
+                    ("Meshes", glb_report["mesh_count"]),
+                    ("Skins / Rigs", glb_report["skin_count"]),
+                    ("Animation clips", glb_report["animation_count"]),
+                ],
+                note="The original GLB is copied into the RED AI Model Library. Its rig and animation data are preserved in the GLB file.",
+            )
+            return card, json.dumps({"asset": record, "glb": glb_report}, indent=2)
+        except Exception as exc:
+            raise gr.Error(f"{type(exc).__name__}: {exc}")
+
+    def _retarget_kimodo_animation(motion_file, character_file, fps):
+        motion_path = _resolve_file(motion_file)
+        character_path = _resolve_file(character_file)
+        if not motion_path or not character_path:
+            raise gr.Error("Upload both a Kimodo skeleton-animation GLB and a Humanoit rigged character GLB.")
+        try:
+            result = retarget_kimodo_to_character(
+                motion_path=motion_path,
+                character_path=character_path,
+                core=core,
+                fps=int(fps),
+            )
+            card = _render_result_card(
+                "Kimodo Motion Retargeted",
+                [
+                    ("Source joints", result["source_joint_count"]),
+                    ("Character joints", result["target_joint_count"]),
+                    ("Mapped joints", result["mapped_joint_count"]),
+                    ("Registered clips", len(result["clips"])),
+                ],
+                note=result["note"],
+            )
+            return card, json.dumps(result, indent=2)
         except Exception as exc:
             raise gr.Error(f"{type(exc).__name__}: {exc}")
 
@@ -1111,6 +1219,80 @@ def build_gradio_interface():
                 a_bundle = _file_box("Blender Instruction Bundle", interactive=False)
                 a_report = gr.Code(label="Blender Plan JSON", language="json")
                 a_run.click(_blender_run, [a_prompt, a_live, a_confirm], [a_card, a_bundle, a_report])
+
+            with gr.Tab("Character & Motion Studio", id="character_motion"):
+                gr.Markdown(
+                    "Humanoit is the character-authoring editor. kimodo.cpp generates skeleton motion from text. "
+                    "Import a Humanoit rigged GLB and a Kimodo animation GLB to register and retarget motion in RED AI. "
+                    "No character or animation is generated automatically."
+                )
+                with gr.Row():
+                    with gr.Column(scale=1):
+                        gr.Markdown("### Humanoit — Character Studio")
+                        h_repo = gr.Textbox(
+                            value=str(core.config.get("humanoit.repository_path", "") or ""),
+                            label="Existing Humanoit checkout path",
+                            placeholder="Path to cloned azakhary/humanoit repository",
+                        )
+                        h_url = gr.Textbox(
+                            value=str(core.config.get("humanoit.editor_url", "http://127.0.0.1:5848/editor")),
+                            label="Editor URL",
+                        )
+                        h_launch = gr.Button("Launch Humanoit", variant="primary")
+                        h_glb = _file_box("Import Humanoit Rigged Character GLB")
+                        h_project = gr.Textbox(label="RED AI project (optional)", placeholder="Deep Reckment Characters")
+                        h_import = gr.Button("Import Character into Model Library")
+                        h_card = gr.HTML()
+                        h_report = gr.Code(label="Humanoit Report", language="json")
+                    with gr.Column(scale=1):
+                        gr.Markdown("### kimodo.cpp — AI Motion")
+                        k_repo = gr.Textbox(
+                            value=str(core.config.get("integrations.kimodo_cpp.repository_path", "") or ""),
+                            label="Existing kimodo.cpp checkout path",
+                            placeholder="Path to cloned localai-org/kimodo.cpp repository",
+                        )
+                        k_models = gr.Textbox(
+                            value=str(core.config.get("integrations.kimodo_cpp.models_path", "") or ""),
+                            label="GGUF model directory",
+                        )
+                        k_port = gr.Number(value=int(core.config.get("integrations.kimodo_cpp.port", 8094)), precision=0, label="Demo port")
+                        k_launch = gr.Button("Launch kimodo.cpp Demo", variant="primary")
+                        k_motion = _file_box("Kimodo Skeleton Animation GLB")
+                        k_character = _file_box("Humanoit Rigged Character GLB for Retargeting")
+                        k_fps = gr.Radio([24, 30, 60], value=30, label="Retarget FPS")
+                        k_retarget = gr.Button("Import & Retarget Motion", variant="primary")
+                        k_card = gr.HTML()
+                        k_report = gr.Code(label="Kimodo / Retarget Report", language="json")
+                with gr.Row():
+                    tool_refresh = gr.Button("Refresh Tool Status")
+                    tool_save = gr.Button("Save Tool Paths", variant="secondary")
+                    tool_status_card = gr.HTML()
+                with gr.Accordion("Tool Status & Setup Details", open=False):
+                    tool_status_json = gr.Code(
+                        label="Integration Status",
+                        language="json",
+                        value=json.dumps(
+                            {"humanoit": inspect_humanoit(core.config), "kimodo_cpp": inspect_kimodo_cpp(core.config)},
+                            indent=2,
+                        ),
+                    )
+                gr.Markdown(
+                    "Local service links: [Humanoit](http://127.0.0.1:5848/) · "
+                    "[kimodo.cpp](http://127.0.0.1:8094/). On Kaggle, these are loopback addresses on the remote runtime; "
+                    "a separately exposed/forwarded port is needed to reach them from your browser. "
+                    "The launchers do not create public tunnels."
+                )
+                h_launch.click(_launch_humanoit_editor, outputs=[h_card, h_report], queue=False)
+                h_import.click(_import_humanoit_character, [h_glb, h_project], [h_card, h_report])
+                k_launch.click(_launch_kimodo_motion_demo, outputs=[k_card, k_report], queue=False)
+                k_retarget.click(_retarget_kimodo_animation, [k_motion, k_character, k_fps], [k_card, k_report])
+                tool_refresh.click(_refresh_character_integrations, outputs=[tool_status_card, tool_status_json], queue=False)
+                tool_save.click(
+                    _save_character_tool_paths,
+                    [h_repo, h_url, k_repo, k_models, k_port],
+                    [tool_status_card, tool_status_json, h_report],
+                    queue=False,
+                )
 
             with gr.Tab("GPU Monitor"):
                 with gr.Row():
