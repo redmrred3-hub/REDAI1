@@ -24,6 +24,8 @@ The selected development repository is `redmrred3-hub/REDAI1` on `main`. Keep th
 - Kaggle shape inference defaults to 8,000 chunks and enables model CPU offload in the smoke test when the upstream pipeline supports it.
 - The Kaggle notebook now exports the discovered model subfolder through `RED_AI_HUNYUAN_SHAPE_SUBFOLDER`, so the full RED AI runtime resolves the same mounted checkpoint path as the smoke-test launcher.
 - Dependency installation remains opt-in. `requirements-kaggle.txt` deliberately does not replace Kaggle's preinstalled `torch`/`torchvision` CUDA stack.
+- The Kaggle bootstrap and runner always switch existing checkouts to canonical `main`, fast-forward only, and verify the active branch. The runner does not execute final health/test workflows automatically; it performs setup diagnostics and launches Studio.
+- The PyTorch-preservation guard also detects PEP 508 direct references and editable VCS requirements, not just ordinary version pins.
 
 ## Latest implementation hardening
 
