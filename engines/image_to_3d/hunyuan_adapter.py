@@ -430,7 +430,10 @@ class HunyuanImageTo3DEngine:
             def _infer(steps: int, guidance: float, octree_resolution: int, num_chunks: int):
                 import torch
 
-                if low_vram and not getattr(pipeline, "_redai_cpu_offload", False):
+                if not getattr(pipeline, "_redai_cpu_offload", False):
+                    # The checkpoint is deliberately loaded on CPU. Move it to
+                    # CUDA for inference whenever accelerate offload hooks are
+                    # not managing device placement, regardless of low-VRAM mode.
                     _move_pipeline_device(pipeline, "cuda")
 
                 gen = torch.Generator(device="cuda").manual_seed(seed_val)
