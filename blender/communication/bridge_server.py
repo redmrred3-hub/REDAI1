@@ -966,11 +966,11 @@ def execute_bpy_action(action: str, params: Dict[str, Any], confirmed: bool = Fa
         arm = bpy.context.active_object
         arm.name = str(params.get("name", "RED_AI_Armature"))
         arm.show_in_front = True
+        preset = str(params.get("preset", "spine_chain")).lower()
         if preset == "custom":
             arm.location = (0.0, 0.0, 0.0)
         ed = arm.data.edit_bones
         ed.remove(ed[0])
-        preset = str(params.get("preset", "spine_chain")).lower()
         if preset == "custom":
             definitions = params.get("bone_definitions") or []
             created = {}
