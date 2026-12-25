@@ -84,6 +84,8 @@ text_to_3d:
 
 # ─── Neural Text-to-Image Front-End for Stage 3 ──────────────────────
 generation:
+  default_steps: 20
+  default_octree_resolution: 192
   text_to_image:
     enabled: true
     model_id: stabilityai/sd-turbo
@@ -99,9 +101,9 @@ generation:
 # ─── Stage 4: Image-to-3D Engine ─────────────────────────────────────
 image_to_3d:
   default_model_name: hunyuan3d_shape
-  default_steps: 25
+  default_steps: 20
   default_guidance: 5.0
-  default_octree_resolution: 256
+  default_octree_resolution: 192
   default_num_chunks: 8000
   default_seed: 1234
   enable_background_removal: true

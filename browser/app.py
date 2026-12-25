@@ -945,11 +945,11 @@ def build_gradio_interface():
                         t_prompt = gr.Textbox(label="Prompt", placeholder="Futuristic military armored vehicle")
                         t_style = gr.Textbox(label="Style", value="realistic")
                         with gr.Row():
-                            t_steps = gr.Slider(10, 50, value=int(core.config.get("generation.default_steps", 25)), step=5, label="3D Steps")
+                            t_steps = gr.Slider(10, 50, value=int(core.config.get("generation.default_steps", 20)), step=5, label="3D Steps (Fast: 15–20)")
                             t_seed = gr.Number(value=1234, label="Seed")
-                        t_octree = gr.Radio([192, 256, 320, 384], value=int(core.config.get("generation.default_octree_resolution", 256)), label="Resolution")
+                        t_octree = gr.Radio([192, 256, 320, 384], value=int(core.config.get("generation.default_octree_resolution", 192)), label="Resolution (192 faster)")
                         t_enhance = gr.Checkbox(value=True, label="AI-enhance prompt for clean single-object 3D studio render")
-                        t_proj = gr.Checkbox(value=True, label="Project concept colors onto 3D mesh")
+                        t_proj = gr.Checkbox(value=False, label="Project concept colors onto 3D mesh (adds processing time)")
                         t_fallback = gr.Checkbox(value=True, label="Allow CPU parametric fallback if neural GPU/T2I unavailable")
                         t_btn = gr.Button("Generate 3D", variant="primary")
                         t_ref_img = gr.Image(label="Generated Concept Image", interactive=False, height=200)
@@ -966,13 +966,13 @@ def build_gradio_interface():
                     with gr.Column(scale=1):
                         i_img = gr.Image(label="Reference Image", type="filepath", height=230)
                         with gr.Row():
-                            i_steps = gr.Slider(10, 50, value=int(core.config.get("generation.default_steps", 25)), step=5, label="Steps")
+                            i_steps = gr.Slider(10, 50, value=int(core.config.get("generation.default_steps", 20)), step=5, label="Steps (Fast: 15–20)")
                             i_cfg = gr.Slider(1.0, 8.0, value=5.0, step=0.5, label="Guidance")
                         with gr.Row():
-                            i_oct = gr.Radio([192, 256, 320, 384], value=int(core.config.get("generation.default_octree_resolution", 256)), label="Resolution")
+                            i_oct = gr.Radio([192, 256, 320, 384], value=int(core.config.get("generation.default_octree_resolution", 192)), label="Resolution (192 faster)")
                             i_seed = gr.Number(value=1234, label="Seed")
                         i_rembg = gr.Checkbox(value=True, label="Remove Background (RGB)")
-                        i_proj_color = gr.Checkbox(value=True, label="Project Input Colors (Preview)")
+                        i_proj_color = gr.Checkbox(value=False, label="Project Input Colors (extra texture-processing time)")
                         i_btn = gr.Button("Generate 3D", variant="primary")
                         i_card = gr.HTML()
                         i_dl = _file_box("Download GLB", height=90, interactive=False)
@@ -1080,7 +1080,7 @@ def build_gradio_interface():
             with gr.Tab("Settings"):
                 with gr.Row():
                     with gr.Column(scale=1):
-                        s_steps = gr.Slider(10, 50, value=int(core.config.get("generation.default_steps", 25)), step=5, label="Default Steps")
+                        s_steps = gr.Slider(10, 50, value=int(core.config.get("generation.default_steps", 20)), step=5, label="Default Steps (15–20 for faster drafts)")
                         s_guidance = gr.Slider(1.0, 10.0, value=float(core.config.get("generation.default_guidance", 5.0)), step=0.5, label="Default Guidance")
                         s_octree = gr.Radio([192, 256, 320, 384], value=int(core.config.get("generation.default_octree_resolution", 256)), label="Default Resolution")
                         s_flash = gr.Checkbox(value=bool(core.config.get("generation.enable_flashvdm", True)), label="Enable FlashVDM Fast Decoding")
