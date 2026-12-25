@@ -528,17 +528,27 @@ class TextTo3DEngine:
                 normalized_dims[key] = parsed_dimension
             dims = normalized_dims
 
-        allow_fallback = (
-            bool(self.core.config.get("generation.text_to_image.allow_procedural_fallback", self.core.config.get("text_to_3d.allow_procedural_fallback", True)))
-            if allow_procedural_fallback is None
-            else allow_procedural_fallback
+        configured_fallback = self.core.config.get(
+            "generation.text_to_image.allow_procedural_fallback",
+            self.core.config.get("text_to_3d.allow_procedural_fallback", True),
         )
+        if not isinstance(configured_fallback, bool):
+            raise GenerationError(
+                "Procedural fallback configuration must be true or false.",
+                code="INVALID_GENERATION_CONFIGURATION",
+            )
+        allow_fallback = configured_fallback if allow_procedural_fallback is None else allow_procedural_fallback
+
         if export_formats is None:
             formats = ["glb"]
         else:
             if not isinstance(export_formats, (list, tuple)) or not export_formats:
                 raise GenerationError("export_formats must be a non-empty list.", code="INVALID_EXPORT_FORMAT")
-            formats = [str(item).strip().lower() for item in export_formats]
+            if any(not isinstance(item, str) or not item.strip() for item in export_formats):
+                raise GenerationError("Every export format must be a non-empty string.", code="INVALID_EXPORT_FORMAT")
+            formats = [item.strip().lower() for item in export_formats]
+            if len(formats) != len(set(formats)):
+                raise GenerationError("export_formats must not contain duplicate formats.", code="INVALID_EXPORT_FORMAT")
             supported_formats = set(self.core.geometry.SUPPORTED_FORMATS) | {"fbx"}
             unsupported = sorted(set(formats) - supported_formats)
             if unsupported:
@@ -547,8 +557,13 @@ class TextTo3DEngine:
                     code="INVALID_EXPORT_FORMAT",
                 )
 
+        t2i_enabled = self.core.config.get("generation.text_to_image.enabled", True)
+        if not isinstance(t2i_enabled, bool):
+            raise GenerationError(
+                "Text-to-image enabled configuration must be true or false.",
+                code="INVALID_GENERATION_CONFIGURATION",
+            )
         i23d_avail = self.core.image_to_3d.availability()
-        t2i_enabled = bool(self.core.config.get("generation.text_to_image.enabled", True))
         can_run_neural = (
             t2i_enabled
             and i23d_avail["cuda_available"]
