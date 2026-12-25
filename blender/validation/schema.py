@@ -338,6 +338,11 @@ def validate_blender_operation(
             bone_name = str(raw_name).strip()
             if not bone_name or len(bone_name) > 64 or not isinstance(raw_frames, list) or not raw_frames:
                 raise ValidationError("Each animation track needs a bone name and frame list.", code="INVALID_ANIMATION_TRACK")
+            if bone_name in clean_tracks:
+                raise ValidationError(
+                    f"Animation clip contains duplicate normalized bone track '{bone_name}'.",
+                    code="DUPLICATE_ANIMATION_TRACK",
+                )
             if len(raw_frames) > 2000:
                 raise ValidationError("An animation track cannot exceed 2000 frames.", code="ANIMATION_TOO_LONG")
             clean_frames = []
