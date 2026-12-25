@@ -115,6 +115,12 @@ class ModelManager:
             return instance
 
     @contextmanager
+    def exclusive(self):
+        """Serialize an unmanaged GPU stage against all registered model lifecycles."""
+        with self._lock:
+            yield
+
+    @contextmanager
     def lease(self, name: str, require_cuda: bool = True):
         """Hold the lifecycle lock while a caller actively uses a shared model.
 
