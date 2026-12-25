@@ -27,7 +27,7 @@ The selected development repository is `redmrred3-hub/REDAI1` on `main`. Keep th
 
 ## CPU regression verification
 
-<badge color="success">PASS</badge> GitHub Actions run **51714127781** completed successfully on Python 3.11.
+**PASS** GitHub Actions run **51714127781** completed successfully on Python 3.11.
 
 **63 tests passed across all 10 test files:**
 
