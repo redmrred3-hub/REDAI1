@@ -31,6 +31,7 @@ ALLOWED_ACTIONS = {
     "hardops_workflow",
     "boxcutter_workflow",
     "create_pbr_material",
+    "apply_pbr_textures",
     "assign_material",
     "unwrap_uvs",
     "bake_textures",
@@ -599,6 +600,53 @@ def execute_bpy_action(action: str, params: Dict[str, Any], confirmed: bool = Fa
         if "emission_strength" in profile:
             _set_principled_input(bsdf, ["Emission Strength"], float(profile["emission_strength"]))
         return {"ok": True, "material_name": mat.name, "preset": preset}
+
+    if action == "apply_pbr_textures":
+        obj = _resolve_object(bpy, params.get("object_name"))
+        if obj is None or obj.type != "MESH":
+            return {"ok": False, "error": "PBR texture application requires a target MESH object."}
+        material_name = str(params.get("material_name") or (obj.data.materials[0].name if obj.data.materials else f"{obj.name}_PBR"))
+        mat = bpy.data.materials.get(material_name)
+        if mat is None:
+            mat = bpy.data.materials.new(name=material_name)
+        mat.use_nodes = True
+        if not obj.data.materials:
+            obj.data.materials.append(mat)
+        elif mat not in obj.data.materials:
+            obj.data.materials[0] = mat
+        tree = mat.node_tree
+        nodes = tree.nodes
+        links = tree.links
+        bsdf = next((node for node in nodes if node.type == "BSDF_PRINCIPLED"), None)
+        if bsdf is None:
+            nodes.clear()
+            bsdf = nodes.new(type="ShaderNodeBsdfPrincipled")
+            output = nodes.new(type="ShaderNodeOutputMaterial")
+            links.new(bsdf.outputs["BSDF"], output.inputs["Surface"])
+        loaded = {}
+        for map_name, filepath in params["maps"].items():
+            image = bpy.data.images.load(str(filepath), check_existing=True)
+            image.colorspace_settings.name = "sRGB" if map_name == "albedo" else "Non-Color"
+            tex = nodes.new(type="ShaderNodeTexImage")
+            tex.name = f"RED_AI_{map_name.upper()}_Texture"
+            tex.label = f"RED AI {map_name.title()}"
+            tex.image = image
+            loaded[map_name] = tex
+        if "albedo" in loaded:
+            links.new(loaded["albedo"].outputs["Color"], bsdf.inputs["Base Color"])
+        if "roughness" in loaded:
+            links.new(loaded["roughness"].outputs["Color"], bsdf.inputs["Roughness"])
+        if "metallic" in loaded:
+            links.new(loaded["metallic"].outputs["Color"], bsdf.inputs["Metallic"])
+        if "normal" in loaded:
+            normal_node = nodes.new(type="ShaderNodeNormalMap")
+            normal_node.name = "RED_AI_Normal_Map"
+            links.new(loaded["normal"].outputs["Color"], normal_node.inputs["Color"])
+            links.new(normal_node.outputs["Normal"], bsdf.inputs["Normal"])
+        if "ao" in loaded:
+            # Preserve the AO image in the node graph for downstream baking/export workflows.
+            loaded["ao"].label = "RED AI Ambient Occlusion (Non-Color)"
+        return {"ok": True, "object_name": obj.name, "material_name": mat.name, "maps_applied": sorted(loaded)}
 
     if action == "assign_material":
         obj = _resolve_object(bpy, params.get("object_name"))
