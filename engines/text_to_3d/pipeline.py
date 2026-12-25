@@ -329,31 +329,31 @@ class TextTo3DEngine:
         import torch
 
         pipe = self.core.models.acquire(self.T2I_MODEL_NAME, require_cuda=True)
-        if enhance_prompt:
-            styled_prompt = enhance_3d_prompt(
-                prompt=prompt,
-                style=style,
-                archetype=archetype,
-                material_preset=material_preset,
-            )
-        else:
-            styled_prompt = prompt
-
-        if self._t2i_is_turbo:
-            steps = int(self.core.config.get("generation.text_to_image.steps", self.core.config.get("text_to_3d.default_steps", 4)))
-            guidance = float(self.core.config.get("generation.text_to_image.guidance_scale", self.core.config.get("text_to_3d.default_guidance_scale", 0.0)))
-            neg_prompt = None
-        else:
-            steps = 22
-            guidance = 7.0
-            neg_prompt = "cropped, cut off, multiple objects, cluttered background, ground shadow, text, blurry, low quality"
-
-        width = int(self.core.config.get("generation.text_to_image.width", 512))
-        height = int(self.core.config.get("generation.text_to_image.height", 512))
-        gen = torch.Generator(device="cuda").manual_seed(seed)
-
-        inf_ctx = torch.inference_mode() if hasattr(torch, "inference_mode") else contextlib.nullcontext()
         try:
+            if enhance_prompt:
+                styled_prompt = enhance_3d_prompt(
+                    prompt=prompt,
+                    style=style,
+                    archetype=archetype,
+                    material_preset=material_preset,
+                )
+            else:
+                styled_prompt = prompt
+
+            if self._t2i_is_turbo:
+                steps = int(self.core.config.get("generation.text_to_image.steps", self.core.config.get("text_to_3d.default_steps", 4)))
+                guidance = float(self.core.config.get("generation.text_to_image.guidance_scale", self.core.config.get("text_to_3d.default_guidance_scale", 0.0)))
+                neg_prompt = None
+            else:
+                steps = 22
+                guidance = 7.0
+                neg_prompt = "cropped, cut off, multiple objects, cluttered background, ground shadow, text, blurry, low quality"
+
+            width = int(self.core.config.get("generation.text_to_image.width", 512))
+            height = int(self.core.config.get("generation.text_to_image.height", 512))
+            gen = torch.Generator(device="cuda").manual_seed(seed)
+
+            inf_ctx = torch.inference_mode() if hasattr(torch, "inference_mode") else contextlib.nullcontext()
             call_kw: Dict[str, Any] = {
                 "prompt": styled_prompt,
                 "num_inference_steps": steps,
@@ -367,6 +367,8 @@ class TextTo3DEngine:
             with inf_ctx:
                 image = pipe(**call_kw).images[0]
         finally:
+            # Release the large T2I model before Hunyuan shape inference, even
+            # when prompt enhancement, generator setup, or inference fails.
             self.core.models.unload(self.T2I_MODEL_NAME)
             self.core.models.clear_cuda_cache()
 

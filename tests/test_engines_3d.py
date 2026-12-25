@@ -291,3 +291,27 @@ def test_chamfered_spaceship_and_cpu_geometry_ao_curvature_baking(isolated_core)
     assert Path(bake_res["glb_path"]).is_file()
     for map_key in ("albedo", "roughness", "metallic", "normal", "ao", "orm"):
         assert Path(bake_res["texture_maps"][map_key]).is_file()
+
+
+def test_text_to_image_model_is_unloaded_when_prompt_preparation_fails(isolated_core, monkeypatch):
+    import sys
+    import types
+
+    monkeypatch.setitem(sys.modules, "torch", types.SimpleNamespace())
+    with (
+        patch.object(isolated_core.models, "acquire", return_value=object()),
+        patch.object(isolated_core.models, "unload") as unload_mock,
+        patch.object(isolated_core.models, "clear_cuda_cache") as clear_mock,
+        patch("engines.text_to_3d.pipeline.enhance_3d_prompt", side_effect=RuntimeError("prompt enhancer failed")),
+    ):
+        with pytest.raises(RuntimeError, match="prompt enhancer failed"):
+            isolated_core.text_to_3d._generate_reference_image(
+                prompt="A small robot",
+                style=None,
+                seed=7,
+                enhance_prompt=True,
+            )
+
+    unload_mock.assert_called_once_with(isolated_core.text_to_3d.T2I_MODEL_NAME)
+    clear_mock.assert_called_once()
+
