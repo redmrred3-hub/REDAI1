@@ -322,3 +322,87 @@ def import_kimodo_glb(path: str | Path, fps: int = 30) -> Dict[str, Any]:
         raise ValueError("No supported translation/rotation animation channels were found.")
     return {"skeleton": skeleton, "clips": clips, "source_path": str(Path(path).resolve()),
             "node_count": len(bones), "animation_count": len(clips)}
+
+
+def import_character_skeleton(path: str | Path) -> Skeleton:
+    """Extract the first skinned character hierarchy from a Humanoit GLB."""
+    document, _binary = _read_glb(path)
+    skins = document.get("skins") or []
+    if not skins or not isinstance(skins[0].get("joints"), list):
+        raise ValueError("Character GLB must contain at least one glTF skin with joints.")
+    all_bones, parents = _node_hierarchy(document)
+    joint_indices = skins[0]["joints"]
+    if not joint_indices or len(joint_indices) > 10000:
+        raise ValueError("Character skin has an invalid joint list.")
+    joint_set = set()
+    for index in joint_indices:
+        if not isinstance(index, int) or not 0 <= index < len(all_bones) or index in joint_set:
+            raise ValueError("Character skin contains an invalid or duplicate joint index.")
+        joint_set.add(index)
+    index_to_name = {index: all_bones[index]["name"] for index in joint_indices}
+    bones = []
+    for index in joint_indices:
+        ancestor = parents[index]
+        while ancestor is not None and ancestor not in joint_set:
+            ancestor = parents[ancestor]
+        source = all_bones[index]
+        bones.append({
+            "name": source["name"],
+            "parent": index_to_name[ancestor] if ancestor is not None else None,
+            "bind_pos": source["bind_pos"],
+            "bind_rot": source["bind_rot"],
+        })
+    return Skeleton(
+        name=Path(path).stem + "_character_skeleton",
+        bones=bones,
+        metadata={"source": "Humanoit GLB", "source_path": str(Path(path).resolve())},
+    )
+
+
+def retarget_kimodo_to_character(
+    motion_path: str | Path,
+    character_path: str | Path,
+    core: Any,
+    fps: int = 30,
+) -> Dict[str, Any]:
+    """Import Kimodo motion, map its skeleton to a skinned character, and register the retargeted clip."""
+    from engines.animation.retargeting import RetargetConfig
+
+    motion = import_kimodo_glb(motion_path, fps=fps)
+    target_skeleton = import_character_skeleton(character_path)
+    source_skeleton = motion["skeleton"]
+    mappings = core.animation_retargeting.create_bone_mapping(
+        source_skeleton, target_skeleton, preset="humanoid"
+    )
+    if len(mappings) < 5:
+        raise ValueError(
+            f"Only {len(mappings)} humanoid joints could be mapped automatically. "
+            "The source and target rigs need a compatible naming convention or an explicit mapping profile."
+        )
+    registered_target = core.animation.register_skeleton(target_skeleton)
+    core.animation.active_skeleton = registered_target
+    retargeted = []
+    for source_clip in motion["clips"]:
+        clip = core.animation_retargeting.retarget_animation(
+            source_clip,
+            source_skeleton,
+            target_skeleton,
+            RetargetConfig(bone_mappings=mappings, root_motion=True, fps_match=True),
+        )
+        clip.metadata.update({
+            "retargeted_from": "kimodo.cpp",
+            "target_character": str(Path(character_path).resolve()),
+            "mapped_joint_count": len(mappings),
+            "target_joint_count": len(target_skeleton.bones),
+        })
+        clip_id = core.animation.register_clip(clip)
+        retargeted.append({"clip_id": clip_id, "name": clip.name, "fps": clip.fps,
+                           "duration": clip.duration, "frame_count": clip.num_frames()})
+    return {
+        "source_joint_count": len(source_skeleton.bones),
+        "target_joint_count": len(target_skeleton.bones),
+        "mapped_joint_count": len(mappings),
+        "target_skeleton_id": registered_target,
+        "clips": retargeted,
+        "note": "Retargeted animation is registered in RED AI. A skinned GLB/FBX still requires the explicit Blender baking/export stage.",
+    }
