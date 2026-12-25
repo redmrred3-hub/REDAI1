@@ -1243,9 +1243,12 @@ def execute_bpy_action(action: str, params: Dict[str, Any], confirmed: bool = Fa
         frame_start = int(params.get("frame_start", 1))
         fps = int(params.get("fps", 30))
         fmt = str(params.get("format", "glb")).lower()
-        requested = Path(str(params.get("filepath", ""))).expanduser()
-        if fmt not in {"glb", "fbx"} or not str(requested):
+        raw_filepath = str(params.get("filepath") or "").strip()
+        if fmt not in {"glb", "fbx"} or not raw_filepath:
             return {"ok": False, "error": "Specify a .glb or .fbx output filepath and supported format."}
+        requested = Path(raw_filepath).expanduser()
+        if requested.suffix.lower() != f".{fmt}":
+            return {"ok": False, "error": f"Output extension must match the selected {fmt.upper()} format."}
         if frame_start < 1 or not 1 <= fps <= 120:
             return {"ok": False, "error": "Frame start must be positive and FPS must be between 1 and 120."}
         sample_counts = {len(samples) for samples in tracks.values() if isinstance(samples, (list, tuple))}
