@@ -280,6 +280,10 @@ class TextTo3DEngine:
         import torch
         from diffusers import AutoPipelineForText2Image
 
+        low_vram = self.core.config.get("gpu.low_vram_mode", True)
+        if not isinstance(low_vram, bool):
+            raise ValueError("gpu.low_vram_mode must be true or false.")
+
         self.core.models.clear_cuda_cache()
         model_id = str(self.core.config.get("generation.text_to_image.model_id", self.core.config.get("text_to_3d.default_model_id", "stabilityai/sd-turbo")))
         fallback_id = str(
@@ -311,7 +315,6 @@ class TextTo3DEngine:
         if hasattr(pipe, "safety_checker"):
             pipe.safety_checker = None
 
-        low_vram = bool(self.core.config.get("gpu.low_vram_mode", True))
         if low_vram and hasattr(pipe, "enable_model_cpu_offload"):
             try:
                 pipe.enable_model_cpu_offload()
@@ -402,6 +405,10 @@ class TextTo3DEngine:
             "generation.text_to_image.fallback_guidance_scale",
             0.0 if fallback_turbo else 7.0,
         )
+        if primary_turbo and steps > 12:
+            raise GenerationError("A Turbo primary text-to-image model supports at most 12 inference steps.", code="INVALID_T2I_CONFIGURATION")
+        if fallback_turbo and fallback_steps > 12:
+            raise GenerationError("A Turbo fallback text-to-image model supports at most 12 inference steps.", code="INVALID_T2I_CONFIGURATION")
 
         import torch
 
