@@ -369,9 +369,16 @@ def validate_blender_operation(
             if not any(_is_within(out_dir, root) for root in roots):
                 raise SecurityError(f"Bake output directory outside allowed roots: {out_dir}", code="PATH_TRAVERSAL_BLOCKED")
         raw_types = params.get("bake_types") or ["AO", "NORMAL"]
-        clean_types = [str(t).upper() for t in raw_types if str(t).upper() in ALLOWED_BAKE_TYPES]
-        if not clean_types:
-            raise ValidationError("No valid bake types supplied (AO, NORMAL, ROUGHNESS, DIFFUSE, EMIT, COMBINED).", code="INVALID_BAKE_TYPE")
+        if not isinstance(raw_types, (list, tuple)) or not raw_types:
+            raise ValidationError("bake_types must be a non-empty list.", code="INVALID_BAKE_TYPE")
+        clean_types = [str(t).upper() for t in raw_types]
+        invalid_types = sorted(set(clean_types) - ALLOWED_BAKE_TYPES)
+        if invalid_types:
+            raise ValidationError(
+                f"Unsupported bake type(s): {', '.join(invalid_types)}. Allowed: {', '.join(sorted(ALLOWED_BAKE_TYPES))}.",
+                code="INVALID_BAKE_TYPE",
+            )
+        clean_types = list(dict.fromkeys(clean_types))
         params["output_dir"] = str(out_dir)
         params["bake_types"] = clean_types
         params["resolution"] = max(128, min(2048, int(params.get("resolution", 1024))))
