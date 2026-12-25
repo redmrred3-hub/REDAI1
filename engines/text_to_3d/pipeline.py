@@ -299,7 +299,11 @@ class TextTo3DEngine:
             self._t2i_loaded_model_id = model_id
         except Exception as exc:
             log.warning("Primary T2I '%s' unavailable (%s); trying fallback '%s'", model_id, exc, fallback_id)
-            pipe = AutoPipelineForText2Image.from_pretrained(fallback_id, torch_dtype=torch.float16, low_cpu_mem_usage=True)
+            self.core.models.clear_cuda_cache()
+            fallback_load_kw: Dict[str, Any] = {"torch_dtype": torch.float16, "low_cpu_mem_usage": True}
+            if "sdxl" in fallback_id.lower():
+                fallback_load_kw["variant"] = "fp16"
+            pipe = AutoPipelineForText2Image.from_pretrained(fallback_id, **fallback_load_kw)
             self._t2i_is_turbo = "turbo" in fallback_id.lower()
             self._t2i_loaded_model_id = fallback_id
 
