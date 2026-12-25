@@ -1,4 +1,4 @@
-"""Tests for Stages 8, 9, 10: Blender Intelligence, Controller, Socket Bridge, and UE 5.8 Export."""
+"""Tests for Blender intelligence, controller, socket bridge, rigging, and animation."""
 import json
 from pathlib import Path
 import socket
@@ -56,7 +56,7 @@ def test_blender_intelligence_translations(isolated_core):
         ("Apply a material.", "create_pbr_material"),
         ("Unwrap the UVs.", "unwrap_uvs"),
         ("Optimize this mesh.", "modify_geometry"),
-        ("Prepare this asset for Unreal Engine.", "prepare_unreal_export"),
+        ("Export this asset as FBX.", "export_asset"),
         ("Create a wooden barrel and scale by 2x", "build_procedural_prop"),
     ]:
         plan = isolated_core.blender_intelligence.translate(prompt)
@@ -118,20 +118,6 @@ def test_blender_socket_controller_roundtrip(isolated_core):
         srv.close()
 
 
-def test_unreal_engine_5_8_export_preparation(isolated_core, tmp_path: Path):
-    mesh = trimesh.creation.box(extents=(1.5, 2.0, 1.0))
-    src = tmp_path / "armored_hull.glb"
-    mesh.export(str(src))
-
-    report = isolated_core.unreal_exporter.prepare_asset(mesh_path=src, asset_name="ArmoredHull")
-    assert report["target_engine"] == "Unreal Engine 5.8"
-    assert report["live_unreal_connection"] is False
-    assert report["asset_name"] == "SM_ArmoredHull"
-    assert Path(report["exports"]["glb"]).is_file()
-    assert Path(report["exports"]["obj"]).is_file()
-    assert Path(report["report_path"]).is_file()
-    assert report["scale_recommendation"]["ue_import_uniform_scale"] == 100.0
-
 
 def test_cross_machine_kaggle_bundle_remapping(isolated_core):
     from core.exceptions import BlenderConnectionError
@@ -186,10 +172,10 @@ def test_blender_animation_rigging_baking_hops_boxcutter_validation_and_planning
         res = validate_blender_operation(op, allowed_roots=[isolated_core.config.path("workspace"), export_dir])
         assert res["action"] == op["action"]
 
-    # Compound intelligence prompt produces rig + animate + bake_animation + bake_textures + hops + bc + unreal FBX
+    # Compound intelligence prompt produces Blender operations and a standard FBX export
     plan = isolated_core.blender_intelligence.translate(
         "Create a crate, cut 3 vents on front with boxcutter, hard ops bevel width 0.02, "
-        "bake AO and normal textures 512px, add biped rig armature, animate turntable 96 frames, render preview, prepare for Unreal Engine"
+        "bake AO and normal textures 512px, add biped rig armature, animate turntable 96 frames, render preview, export as FBX"
     )
     actions = [o["action"] for o in plan["operations"]]
     for expected in (
@@ -202,7 +188,6 @@ def test_blender_animation_rigging_baking_hops_boxcutter_validation_and_planning
         "animate_object",
         "bake_animation",
         "render_preview",
-        "prepare_unreal_export",
         "export_asset",
     ):
         assert expected in actions, f"Missing {expected} in {actions}"
@@ -220,7 +205,7 @@ def test_blender_animation_rigging_baking_hops_boxcutter_validation_and_planning
 def test_stage9_all_10_acceptance_scenarios(isolated_core, tmp_path: Path):
     bi = isolated_core.blender_intelligence
 
-    # Pre-create an active mesh file so TEST 7 (Unreal export preparation) can reference an existing model when needed
+    # Pre-create an active mesh file for generic export and geometry scenarios
     mesh_file = isolated_core.config.path("exports_dir") / "active_asset.glb"
     mesh_file.parent.mkdir(parents=True, exist_ok=True)
     trimesh.creation.box().export(str(mesh_file))
@@ -292,18 +277,16 @@ def test_stage9_all_10_acceptance_scenarios(isolated_core, tmp_path: Path):
     assert all(op["action"] != "setup_camera" for op in t6["operations"])
     assert any(op["action"] in {"modify_geometry", "unwrap_uvs"} for op in t6["operations"])
 
-    # TEST 7: Prepare the existing model for Unreal Engine 5.
+    # TEST 7: Export the existing model in a standard interchange format.
     t7 = bi.translate(
-        "Prepare the existing model for Unreal Engine 5.",
+        "Export the existing model as FBX.",
         asset_path=mesh_file,
         probe_live_bridge=False,
     )
     t7_actions = [op["action"] for op in t7["operations"]]
-    assert "prepare_unreal_export" in t7_actions
     assert "export_asset" in t7_actions
     exp_op = next(op for op in t7["operations"] if op["action"] == "export_asset")
     assert exp_op["params"]["format"] == "fbx"
-    assert t7_actions.index("prepare_unreal_export") < t7_actions.index("export_asset")
 
     # TEST 8: Make the object smoother but preserve its overall details.
     t8 = bi.translate(
@@ -359,9 +342,6 @@ def test_stage9_negation_units_context_and_clarification(isolated_core):
     ambig = bi.translate("Create something cool.", probe_live_bridge=False)
     assert ambig["needs_clarification"] is True
     assert ambig["clarification_question"]
-
-    unreal_empty = bi.translate("Make it realistic.", probe_live_bridge=False)
-    assert unreal_empty["needs_clarification"] is True
 
     # Negation: "Create a wooden table but don't add materials yet."
     no_mat = bi.translate("Create a wooden table 150 cm x 80 cm x 75 cm but don't add materials yet.", probe_live_bridge=False)
@@ -773,13 +753,12 @@ def test_apply_animation_clip_schema_validation():
     assert exc_info.value.code == "DUPLICATE_ANIMATION_TRACK"
 
 
-def test_animation_clip_dependencies_precede_bake_and_unreal_export(isolated_core):
+def test_animation_clip_dependencies_precede_bake_and_export(isolated_core):
     from blender.operations.planner import DependencyResolver
 
     steps = [
         {"action": "apply_animation_clip", "params": {"target": "Hero_Rig"}},
         {"action": "bake_animation", "params": {"target": "Hero_Rig"}},
-        {"action": "prepare_unreal_export", "params": {"target": "Hero"}},
         {"action": "export_asset", "params": {"target": "Hero"}},
         {"action": "create_armature", "params": {"target": "Hero", "preset": "biped_simple"}},
     ]
@@ -788,172 +767,14 @@ def test_animation_clip_dependencies_precede_bake_and_unreal_export(isolated_cor
     ids = {action: step.step_id for action, step in by_action.items()}
     assert ids["create_armature"] in by_action["apply_animation_clip"].depends_on
     assert ids["apply_animation_clip"] in by_action["bake_animation"].depends_on
-    assert ids["apply_animation_clip"] in by_action["prepare_unreal_export"].depends_on
-    assert ids["bake_animation"] in by_action["prepare_unreal_export"].depends_on
     assert ids["apply_animation_clip"] in by_action["export_asset"].depends_on
     assert ids["bake_animation"] in by_action["export_asset"].depends_on
 
 
-def test_unreal_export_preserves_animated_skinned_glb(isolated_core, tmp_path, monkeypatch):
-    import sys
-    from types import SimpleNamespace
-
-    source = tmp_path / "animated_character.glb"
-    trimesh.creation.box().export(str(source))
-    class FakeGLTF:
-        def __init__(self):
-            self.animations = [object()]
-            self.skins = [object()]
-            self.buffers = []
-            self.images = []
-        def load(self, path):
-            return self
-
-    monkeypatch.setitem(sys.modules, "pygltflib", SimpleNamespace(GLTF2=FakeGLTF))
-    report = isolated_core.unreal_exporter.prepare_asset(
-        mesh_path=source, asset_name="AnimatedCharacter", apply_pbr_if_untextured=True
-    )
-    preserved = Path(report["exports"]["glb"])
-    assert preserved.read_bytes() == source.read_bytes()
-    assert report["animation_summary"]["has_animation"] is True
-    assert report["animation_summary"]["has_skin"] is True
-    assert report["material_compatibility"]["source_scene_preserved"] is True
-
-
-def test_unreal_fbx_export_requires_fresh_live_batch_result(isolated_core, tmp_path, monkeypatch):
-    from types import SimpleNamespace
-
-    source = tmp_path / "fresh_export.glb"
-    trimesh.creation.box().export(str(source))
-    calls = []
-
-    class FakeClient:
-        def ping(self, connect_timeout=1.0):
-            return {"ok": True}
-
-    class FakeController:
-        client = FakeClient()
-
-        def execute_batch(self, operations, **kwargs):
-            calls.append((operations, kwargs))
-            target = Path(operations[-1]["params"]["filepath"])
-            target.write_bytes(b"fresh-fbx")
-            return {"executed_live": True, "operation_count": 3, "results": [{"ok": True}] * 3}
-
-    monkeypatch.setattr(isolated_core, "_blender_controller", FakeController())
-    report = isolated_core.unreal_exporter.prepare_asset(
-        mesh_path=source,
-        asset_name="FreshExport",
-        apply_pbr_if_untextured=False,
-    )
-
-    final_fbx = Path(report["exports"]["fbx"]["path"])
-    assert report["exports"]["fbx"]["exported"] is True
-    assert final_fbx.read_bytes() == b"fresh-fbx"
-    assert calls[0][1]["save_bundle_if_offline"] is False
-    assert calls[0][0][-1]["params"]["filepath"].endswith(".pending.fbx")
-    assert not list(final_fbx.parent.glob("*.pending.fbx"))
-
-
-def test_unreal_fbx_export_does_not_report_offline_batch_as_success(isolated_core, tmp_path, monkeypatch):
-    from types import SimpleNamespace
-
-    source = tmp_path / "offline_export.glb"
-    trimesh.creation.box().export(str(source))
-
-    class FakeClient:
-        def ping(self, connect_timeout=1.0):
-            return {"ok": True}
-
-    class FakeController:
-        client = FakeClient()
-
-        def execute_batch(self, operations, **kwargs):
-            Path(operations[-1]["params"]["filepath"]).write_bytes(b"stale-like")
-            return {"executed_live": False, "operation_count": 3, "results": []}
-
-    monkeypatch.setattr(isolated_core, "_blender_controller", FakeController())
-    report = isolated_core.unreal_exporter.prepare_asset(
-        mesh_path=source,
-        asset_name="OfflineExport",
-        apply_pbr_if_untextured=False,
-    )
-
-    assert report["exports"]["fbx"]["exported"] is False
-    assert "did not execute" in report["exports"]["fbx"]["reason"]
-    assert report["exports"]["fbx"]["path"] is None
-    assert not (Path(report["export_root"]) / "Meshes" / ".SM_OfflineExport.pending.fbx").exists()
 
 
 
-def test_unreal_export_fails_closed_when_gltf_metadata_cannot_be_read(isolated_core, tmp_path, monkeypatch):
-    import sys
 
-    source = tmp_path / "uninspectable_scene.glb"
-    trimesh.creation.box().export(str(source))
-    monkeypatch.setitem(sys.modules, "pygltflib", None)
-
-    with pytest.raises(ValidationError) as exc_info:
-        isolated_core.unreal_exporter.prepare_asset(
-            mesh_path=source,
-            asset_name="UninspectableScene",
-            apply_pbr_if_untextured=False,
-        )
-    assert exc_info.value.code == "UE_GLTF_INSPECTION_FAILED"
-
-
-
-def test_unreal_gltf_dependency_copy_decodes_uri_paths_and_rejects_traversal(tmp_path):
-    from types import SimpleNamespace
-    from exports.unreal_exporter import _copy_gltf_dependencies
-
-    source_root = tmp_path / "source"
-    destination_root = tmp_path / "bundle" / "SourceScene"
-    source_root.mkdir()
-    (source_root / "my texture.bin").write_bytes(b"texture-data")
-
-    warnings = _copy_gltf_dependencies(
-        source_root / "scene.gltf",
-        destination_root,
-        ([SimpleNamespace(uri="my%20texture.bin")],),
-    )
-    assert warnings == []
-    assert (destination_root / "my texture.bin").read_bytes() == b"texture-data"
-
-    with pytest.raises(ValidationError) as exc_info:
-        _copy_gltf_dependencies(
-            source_root / "scene.gltf",
-            destination_root,
-            ([SimpleNamespace(uri="../outside.bin")],),
-        )
-    assert exc_info.value.code == "UE_GLTF_DEPENDENCY"
-
-
-def test_unreal_gltf_dependency_copy_reports_external_resources(tmp_path):
-    from types import SimpleNamespace
-    from exports.unreal_exporter import _copy_gltf_dependencies
-
-    warnings = _copy_gltf_dependencies(
-        tmp_path / "scene.gltf",
-        tmp_path / "bundle",
-        ([SimpleNamespace(uri="https://assets.example.test/texture.bin")],),
-    )
-    assert len(warnings) == 1
-    assert "External glTF dependency was not bundled" in warnings[0]
-
-
-
-def test_unreal_gltf_dependency_copy_rejects_encoded_backslash_traversal(tmp_path):
-    from types import SimpleNamespace
-    from exports.unreal_exporter import _copy_gltf_dependencies
-
-    with pytest.raises(ValidationError) as exc_info:
-        _copy_gltf_dependencies(
-            tmp_path / "scene.gltf",
-            tmp_path / "bundle",
-            ([SimpleNamespace(uri="..%5Coutside.bin")],),
-        )
-    assert exc_info.value.code == "UE_GLTF_DEPENDENCY"
 
 
 
@@ -1100,7 +921,7 @@ def test_animation_amplitude_must_be_finite_and_bounded():
             })
 
 
-def test_animation_dependencies_precede_unreal_export():
+def test_animation_dependencies_precede_standard_export():
     from blender.operations.planner import DependencyResolver
 
     steps = DependencyResolver.resolve([
@@ -1116,6 +937,4 @@ def test_animation_dependencies_precede_unreal_export():
     assert ids["create_armature"] in by_action["animate_object"].depends_on
     assert ids["animate_object"] in by_action["bake_animation"].depends_on
     assert ids["create_armature"] in by_action["bake_animation"].depends_on
-    assert ids["bake_animation"] in by_action["prepare_unreal_export"].depends_on
     assert ids["bake_animation"] in by_action["export_asset"].depends_on
-    assert ids["prepare_unreal_export"] in by_action["export_asset"].depends_on

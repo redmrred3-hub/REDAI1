@@ -30,16 +30,10 @@ def test_full_red_ai_pipeline_end_to_end(isolated_core):
     assert len(gltf.materials) == 1
 
     # 4. User translates Blender 5.1 preparation instructions -> Stage 8/9 Blender
-    bl_cmd = isolated_core.execute_command(prompt="Open Blender and unwrap the UVs and prepare this asset for Unreal Engine")
+    bl_cmd = isolated_core.execute_command(prompt="Open Blender and unwrap the UVs and export this asset as FBX")
     assert bl_cmd["plan"]["task_type"] == "blender_operation"
     actions = [op["action"] for op in bl_cmd["blender_plan"]["operations"]]
     assert "import_asset" in actions
-    assert "prepare_unreal_export" in actions
-
-    # 5. Export for Unreal Engine 5.8 -> Stage 10 Unreal Exporter
-    ue_cmd = isolated_core.execute_command(prompt="Prepare this model for Unreal Engine 5.8", mesh_path=textured_glb)
-    assert ue_cmd["plan"]["task_type"] == "unreal_export"
-    assert Path(ue_cmd["unreal_export"]["exports"]["glb"]).is_file()
 
     # 6. Verify Model Library (Stage 11) and Backup/Recovery (Stage 12)
     assets = isolated_core.library.list_assets()
