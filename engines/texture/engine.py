@@ -89,15 +89,21 @@ class MaterialTextureEngine:
         conf.multiview_cfg_path = str(paint_root / "cfgs" / "hunyuan-paint-pbr.yaml")
         conf.custom_pipeline = str(paint_root / "hunyuanpaintpbr")
 
-        pipeline = Hunyuan3DPaintPipeline(conf)
+        pipeline = None
         try:
+            # Include pipeline construction in the cleanup scope: CUDA modules may
+            # allocate memory before the first inference call.
+            pipeline = Hunyuan3DPaintPipeline(conf)
             out_obj = output_glb.with_suffix(".obj")
             pipeline(mesh_path=str(mesh_path), image_path=str(image_path), output_mesh_path=str(out_obj), save_glb=True)
             final_glb = out_obj.with_suffix(".glb")
             if final_glb != output_glb and final_glb.is_file():
                 final_glb.replace(output_glb)
+            if not output_glb.is_file() or output_glb.stat().st_size <= 0:
+                raise RuntimeError("Hunyuan3D-Paint completed without producing a non-empty GLB output.")
         finally:
-            del pipeline
+            if pipeline is not None:
+                del pipeline
             self.core.models.clear_cuda_cache()
 
         return {
