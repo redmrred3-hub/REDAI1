@@ -32,6 +32,39 @@ class AnimationBaking:
     def __init__(self, core: Any):
         self.core = core
 
+    def to_blender_operation(
+        self, clip: AnimationClip, armature_name: str, frame_start: int = 1
+    ) -> Dict[str, Any]:
+        """Serialize a validated AnimationClip into a safe Blender bridge action."""
+        tracks: Dict[str, List[List[float]]] = {}
+        total_samples = 0
+        for bone_name, raw_track in clip.tracks.items():
+            values = np.asarray(raw_track, dtype=np.float32)
+            if values.ndim != 2 or values.shape[1] != 7 or values.shape[0] < 1:
+                raise ValueError(f"Animation track '{bone_name}' must have shape (frames, 7).")
+            if not np.isfinite(values).all():
+                raise ValueError(f"Animation track '{bone_name}' contains non-finite values.")
+            norms = np.linalg.norm(values[:, 3:], axis=1)
+            if np.any(norms <= 1e-8):
+                raise ValueError(f"Animation track '{bone_name}' contains a zero quaternion.")
+            normalized = values.copy()
+            normalized[:, 3:] /= norms[:, None]
+            tracks[str(bone_name)] = normalized.tolist()
+            total_samples += len(normalized)
+        if not tracks or total_samples > 100000:
+            raise ValueError("Animation clip must contain 1..100000 bone samples.")
+        return {
+            "action": "apply_animation_clip",
+            "params": {
+                "target": str(armature_name),
+                "action_name": str(clip.name)[:64],
+                "frame_start": max(1, int(frame_start)),
+                "fps": max(12, min(120, int(clip.fps))),
+                "interpolation": "LINEAR",
+                "tracks": tracks,
+            },
+        }
+
     def bake_fk_to_ik(self, clip: AnimationClip, skeleton: Skeleton,
                       ik_chains: List[Dict[str, Any]],
                       settings: Optional[BakeSettings] = None) -> AnimationClip:

@@ -36,6 +36,7 @@ ALLOWED_ACTIONS = {
     "bake_textures",
     "create_armature",
     "animate_object",
+    "apply_animation_clip",
     "bake_animation",
     "setup_camera",
     "setup_lighting",
@@ -981,6 +982,43 @@ def execute_bpy_action(action: str, params: Dict[str, Any], confirmed: bool = Fa
         else:
             bound_method = "NONE"
         return {"ok": True, "armature_name": arm.name, "bones": len(arm.data.bones), "bound_to": target.name if target else None, "preset": preset, "weight_binding": bound_method}
+
+    if action == "apply_animation_clip":
+        arm = _resolve_object(bpy, params.get("target") or params.get("object_name"))
+        if arm is None or arm.type != "ARMATURE":
+            return {"ok": False, "error": "apply_animation_clip requires a target armature."}
+        tracks = params.get("tracks") or {}
+        unknown = sorted(set(tracks) - {bone.name for bone in arm.data.bones})
+        if unknown:
+            return {"ok": False, "error": f"Animation references bones absent from the armature: {unknown[:8]}"}
+        scene = bpy.context.scene
+        frame_start = max(1, int(params.get("frame_start", 1)))
+        fps = max(12, min(120, int(params.get("fps", 24))))
+        scene.render.fps = fps
+        scene.frame_start = frame_start
+        scene.frame_end = frame_start + max(len(samples) for samples in tracks.values()) - 1
+        arm.animation_data_create()
+        action_name = str(params.get("action_name", "RED_AI_Animation"))[:64]
+        action = bpy.data.actions.new(name=action_name)
+        arm.animation_data.action = action
+        for bone_name, samples in tracks.items():
+            pose_bone = arm.pose.bones[bone_name]
+            pose_bone.rotation_mode = "QUATERNION"
+            for sample_index, sample in enumerate(samples):
+                frame = frame_start + sample_index
+                pose_bone.location = tuple(float(v) for v in sample[:3])
+                pose_bone.rotation_quaternion = (float(sample[6]), float(sample[3]), float(sample[4]), float(sample[5]))
+                pose_bone.keyframe_insert(data_path="location", frame=frame, group=bone_name)
+                pose_bone.keyframe_insert(data_path="rotation_quaternion", frame=frame, group=bone_name)
+        if hasattr(action, "fcurves"):
+            interpolation = str(params.get("interpolation", "LINEAR")).upper()
+            for curve in action.fcurves:
+                for key in curve.keyframe_points:
+                    key.interpolation = interpolation
+        scene.frame_set(frame_start)
+        return {"ok": True, "armature_name": arm.name, "action_name": action.name,
+                "bone_tracks": len(tracks), "frame_start": scene.frame_start,
+                "frame_end": scene.frame_end, "fps": scene.render.fps}
 
     if action == "animate_object":
         scene = bpy.context.scene

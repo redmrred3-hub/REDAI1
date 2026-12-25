@@ -40,6 +40,7 @@ ACTION_SPECS: Dict[str, Dict[str, Any]] = {
     "bake_textures": {"destructive": False, "description": "Bake Cycles AO, Normal, Roughness, Diffuse, or Combined PNG maps."},
     "create_armature": {"destructive": False, "description": "Build an armature rig fitted to object bounds with auto vertex weights."},
     "animate_object": {"destructive": False, "description": "Keyframe turntable, hover, wave, idle, walk, pulse, or recoil animation."},
+    "apply_animation_clip": {"destructive": False, "description": "Apply validated per-bone transform tracks to an armature action."},
     "bake_animation": {"destructive": False, "description": "Bake object or armature animation into clean Action keyframes for UE5/GLB."},
     "setup_camera": {"destructive": False, "description": "Add or configure a scene camera."},
     "setup_lighting": {"destructive": False, "description": "Create studio, sun/sky, or cyber-neon lighting rigs."},
@@ -283,6 +284,40 @@ def validate_blender_operation(
                     raise SecurityError("Skinning weight bundle is outside approved workspace/export roots.", code="PATH_TRAVERSAL_BLOCKED")
             params["weights_path"] = str(weights_path)
             params["bind_weights"] = "NONE"
+
+    elif action == "apply_animation_clip":
+        raw_tracks = params.get("tracks")
+        if not isinstance(raw_tracks, dict) or not (1 <= len(raw_tracks) <= 128):
+            raise ValidationError("Animation clips require 1..128 named bone tracks.", code="INVALID_ANIMATION_TRACKS")
+        clean_tracks = {}
+        total_samples = 0
+        for raw_name, raw_frames in raw_tracks.items():
+            bone_name = str(raw_name).strip()
+            if not bone_name or len(bone_name) > 64 or not isinstance(raw_frames, list) or not raw_frames:
+                raise ValidationError("Each animation track needs a bone name and frame list.", code="INVALID_ANIMATION_TRACK")
+            if len(raw_frames) > 2000:
+                raise ValidationError("An animation track cannot exceed 2000 frames.", code="ANIMATION_TOO_LONG")
+            clean_frames = []
+            for frame_values in raw_frames:
+                if not isinstance(frame_values, (list, tuple)) or len(frame_values) != 7:
+                    raise ValidationError("Animation samples must contain position XYZ and quaternion XYZW.", code="INVALID_ANIMATION_SAMPLE")
+                values = [float(value) for value in frame_values]
+                if any(not math.isfinite(value) or abs(value) > 100000.0 for value in values):
+                    raise ValidationError("Animation samples must be finite and bounded.", code="INVALID_ANIMATION_SAMPLE")
+                norm = math.sqrt(sum(value * value for value in values[3:]))
+                if norm <= 1e-8:
+                    raise ValidationError("Animation samples cannot contain a zero quaternion.", code="INVALID_ANIMATION_QUATERNION")
+                values[3:] = [value / norm for value in values[3:]]
+                clean_frames.append(values)
+            total_samples += len(clean_frames)
+            clean_tracks[bone_name] = clean_frames
+        if total_samples > 100000:
+            raise ValidationError("Animation clip exceeds 100,000 total bone samples.", code="ANIMATION_TOO_LARGE")
+        params["tracks"] = clean_tracks
+        params["action_name"] = str(params.get("action_name", "RED_AI_Animation"))[:64] or "RED_AI_Animation"
+        params["frame_start"] = max(1, int(params.get("frame_start", 1)))
+        params["fps"] = max(12, min(120, int(params.get("fps", 24))))
+        params["interpolation"] = "LINEAR" if str(params.get("interpolation", "LINEAR")).upper() == "LINEAR" else "BEZIER"
 
     elif action == "animate_object":
         preset = str(params.get("preset", "turntable")).lower()

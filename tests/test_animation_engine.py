@@ -115,8 +115,9 @@ def test_rigging_weights_and_exports_are_valid_json(isolated_core, tmp_path):
     operations = isolated_core.rigging.create_rig_in_blender(skeleton, str(tmp_path / "mesh.glb"))
     json.dumps(operations)
     assert [op["action"] for op in operations["operations"]] == ["import_asset", "create_armature"]
-    assert operations["operations"][1]["params"]["preset"] == "biped_simple"
-    assert operations["custom_skeleton_exported_separately"] is True
+    assert operations["operations"][1]["params"]["preset"] == "custom"
+    assert operations["blender_preset"] == "custom"
+    assert operations["custom_weights"] is False
 
 
 def test_animation_baking_resamples_without_shortening_duration(isolated_core):

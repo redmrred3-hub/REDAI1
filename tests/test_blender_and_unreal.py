@@ -652,4 +652,21 @@ def test_custom_skinning_weight_bundle_path_validation(tmp_path):
         validate_blender_operation({
             "action": "create_armature",
             "params": {"weights_path": str(weight_file)},
-        }, allowed_roots=[tmp_path.parent])
+        }, allowed_roots=[tmp_path / "outside"])
+
+
+def test_apply_animation_clip_schema_validation():
+    valid = validate_blender_operation({
+        "action": "apply_animation_clip",
+        "params": {"target": "Armature", "tracks": {
+            "root": [[0, 0, 0, 0, 0, 0, 1], [1, 0, 0, 0, 0, 0, 1]]
+        }},
+    })
+    assert valid["action"] == "apply_animation_clip"
+    assert len(valid["params"]["tracks"]["root"]) == 2
+
+    with pytest.raises(ValidationError):
+        validate_blender_operation({
+            "action": "apply_animation_clip",
+            "params": {"tracks": {"root": [[0, 0, 0, 0, 0, 0, 0]]}},
+        })
