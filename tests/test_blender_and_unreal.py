@@ -655,6 +655,20 @@ def test_custom_skinning_weight_bundle_path_validation(tmp_path):
         }, allowed_roots=[tmp_path / "outside"])
 
 
+def test_rigged_wave_targets_named_biped_arm_bone(isolated_core):
+    plan = isolated_core.blender_intelligence.translate(
+        "Create a robot with biped rig armature and animate wave 72 frames at 30 fps"
+    )
+    animation = next(
+        op for op in plan["operations"]
+        if op["action"] == "animate_object"
+    )
+    assert animation["params"]["target"].endswith("_Rig")
+    assert animation["params"]["bone_name"] == "Arm.L"
+    validated = validate_blender_operation(animation)
+    assert validated["params"]["bone_name"] == "Arm.L"
+
+
 def test_apply_animation_clip_schema_validation():
     valid = validate_blender_operation({
         "action": "apply_animation_clip",

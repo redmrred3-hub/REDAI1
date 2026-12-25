@@ -332,6 +332,11 @@ def validate_blender_operation(
         params["fps"] = max(12, min(120, int(params.get("fps", 24))))
         params["axis"] = str(params.get("axis", "Z")).upper() if str(params.get("axis", "Z")).upper() in {"X", "Y", "Z"} else "Z"
         params["amplitude"] = float(params.get("amplitude", 1.0))
+        if "bone_name" in params:
+            bone_name = str(params["bone_name"]).strip()
+            if not bone_name or len(bone_name) > 64:
+                raise ValidationError("Animation bone_name must contain 1..64 characters.", code="INVALID_ANIMATION_BONE")
+            params["bone_name"] = bone_name
 
     elif action == "bake_animation":
         f_start = max(1, int(params.get("frame_start", 1)))

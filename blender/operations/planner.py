@@ -694,9 +694,20 @@ class TaskPlanningEngine:
             if parsed.animation_type in {"wave", "walk_bounce", "idle_breathe"}:
                 anim_target = arm_name
         if parsed.wants_animation and anim_target:
+            animation_params = {
+                "target": anim_target,
+                "preset": parsed.animation_type,
+                "frame_start": 1,
+                "frame_end": parsed.animation_frames,
+                "fps": parsed.animation_fps,
+            }
+            # The default biped rig has an explicit left-arm bone. Bind a wave
+            # to that bone instead of relying on the bridge's last-bone fallback.
+            if parsed.wants_rig and parsed.rig_preset == "biped_simple" and parsed.animation_type == "wave":
+                animation_params["bone_name"] = "Arm.L"
             raw_steps.append({
                 "action": "animate_object",
-                "params": {"target": anim_target, "preset": parsed.animation_type, "frame_start": 1, "frame_end": parsed.animation_frames, "fps": parsed.animation_fps},
+                "params": animation_params,
                 "effect": f"Animate {anim_target} ({parsed.animation_type}, {parsed.animation_frames} frames)",
             })
         if (parsed.wants_bake_animation or (parsed.wants_animation and parsed.wants_unreal)) and anim_target:

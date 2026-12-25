@@ -1072,7 +1072,10 @@ def execute_bpy_action(action: str, params: Dict[str, Any], confirmed: bool = Fa
                 if arms and preset == "wave":
                     target_obj = arms[0]
             if target_obj.type == "ARMATURE" and target_obj.pose and len(target_obj.pose.bones):
-                pb = target_obj.pose.bones[-1]
+                requested_bone = str(params.get("bone_name", "")).strip()
+                pb = target_obj.pose.bones.get(requested_bone) if requested_bone else target_obj.pose.bones[-1]
+                if pb is None:
+                    return {"ok": False, "error": f"Requested animation bone '{requested_bone}' was not found on armature '{target_obj.name}'."}
                 pb.rotation_mode = "XYZ"
                 for k, angle_deg in enumerate((0.0, 42.0 * amp, -20.0 * amp, 38.0 * amp, 0.0)):
                     fr = f_start + int(round((f_end - f_start) * (k / 4)))
