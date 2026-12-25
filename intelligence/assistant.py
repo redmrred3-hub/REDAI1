@@ -78,14 +78,6 @@ class RedAIAssistant:
                     f"at {tex.get('texture_resolution', 512)}px -> `{Path(tex.get('glb_path', '')).name}`."
                 )
 
-            ue = result.get("unreal_export")
-            if ue:
-                lines.append(
-                    f"**Unreal Engine 5.8 Bundle Ready:** `{ue['asset_name']}` (recommended UE import scale: `{ue['scale_recommendation']['ue_import_uniform_scale']}x`)."
-                )
-                if ue.get("warnings"):
-                    lines.append(f"- **Warnings:** {'; '.join(ue['warnings'])}")
-
             bl_plan = result.get("blender_plan")
             if bl_plan:
                 if bl_plan.get("needs_clarification") and bl_plan.get("clarification_question"):
@@ -133,8 +125,8 @@ class RedAIAssistant:
             lines.append(f"- **Critical Issues:** {'; '.join(g['issues'])}")
         if g.get("warnings"):
             lines.append(f"- **Advisory Warnings:** {'; '.join(g['warnings'])}")
-        if report.get("ue_readiness"):
-            lines.append(f"- **Unreal Engine 5.8 Check:** {report['ue_readiness']}")
+        if report.get("mesh_readiness"):
+            lines.append(f"- **Mesh Readiness:** {report['mesh_readiness']}"
         return "\n".join(lines)
 
     def _build_advisory_reply(self, prompt: str, plan: Dict[str, Any], active_mesh: Optional[str]) -> str:
@@ -161,21 +153,21 @@ class RedAIAssistant:
                 "- **Baking & Textures:** RED AI bakes geometric Ambient Occlusion + edge-curvature wear into Albedo/ORM/Normal GLB maps on CPU, or runs real Blender Cycles `AO`/`NORMAL`/`ROUGHNESS`/`COMBINED` baking when Blender 5.1 is connected."
             )
 
-        if any(k in lower for k in ("unreal", "ue5", "poly", "optimize", "topology", "lod", "fbx", "rig", "anim", "turntable")):
+        if any(k in lower for k in ("poly", "optimize", "topology", "lod", "fbx", "glb", "rig", "anim", "turntable")):
             parts.append(
-                "- **Animation & Unreal Engine 5.8 Guidance:** Keep standard meshes under `20k–45k` triangles (or use Nanite), ensure clean non-overlapping UVs (`UVMap`), use `SM_` / `SK_` prefixes, `100x` scale (1m = 100cm), and bake armature/turntable actions in Blender before FBX/GLB export."
+                "- **Mesh & Animation Guidance:** inspect topology, keep UVs clean, choose an interchange format such as GLB or FBX, and bake armature/turntable actions in Blender before export."
             )
 
         if any(k in lower for k in ("blender", "scene", "lighting", "camera", "hops", "hard ops", "boxcutter")):
             parts.append(
-                "- **Blender 5.1 Commands:** Tell me things like `Rig spine armature and animate turntable 120 frames`, `Bake AO and normal maps`, `Hard Ops bevel finish and BoxCutter vents`, or `Render preview PNG and export FBX for Unreal Engine`."
+                "- **Blender 5.1 Commands:** Tell me things like `Rig spine armature and animate turntable 120 frames`, `Bake AO and normal maps`, `Hard Ops bevel finish and BoxCutter vents`, or `Render a preview PNG and export FBX`."
             )
 
         if active_mesh:
             parts.append(f"- **Current Active Mesh:** `{Path(active_mesh).name}` — ask me to `inspect this mesh`, `optimize to 15000 faces`, or apply any PBR preset.")
         elif len(parts) == 1:
             parts.append(
-                "- **Workflow:** Describe any object (`Create a futuristic military armored vehicle`), upload a reference image in **Image-to-3D**, refine faces/UVs, apply PBR textures, then export to **Blender 5.1** or **Unreal Engine 5.8**."
+                "- **Workflow:** Describe any object (`Create a futuristic military armored vehicle`), upload a reference image in **Image-to-3D**, refine faces/UVs, apply PBR textures, then export a standard **GLB/FBX** asset and import it manually into your chosen application."
             )
 
         return "\n".join(parts)

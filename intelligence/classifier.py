@@ -21,10 +21,6 @@ _BLENDER_PATTERNS = re.compile(
     r"hard\s*ops|hardops|hops|boxcutter|box\s*cutter|render\s+preview)\b",
     re.IGNORECASE,
 )
-_UNREAL_PATTERNS = re.compile(
-    r"\b(unreal|ue5|ue\s*5\.?8|fbx|game engine|import into unreal|prepare.*unreal)\b",
-    re.IGNORECASE,
-)
 _MATERIAL_PATTERNS = re.compile(
     r"\b(material|materials|texture|textures|pbr|albedo|roughness|metallic|metal|wood|wooden|"
     r"concrete|rust|rusted|steel|armor|titanium|brass|gold|paint|shader|color|skin|bake|baked|ao|normal\s*map|curvature)\b",
@@ -111,8 +107,6 @@ def classify_intent(
             _append_unique(secondary, "material_texture")
         if exclude != "blender_operation" and ("blender" in lower or _ANIM_PATTERNS.search(lower)):
             _append_unique(secondary, "blender_operation")
-        if exclude != "unreal_export" and _UNREAL_PATTERNS.search(lower):
-            _append_unique(secondary, "unreal_export")
 
     if has_image and (not text or _IMAGE_REF_PATTERNS.search(lower) or not _BLENDER_PATTERNS.search(lower)):
         if _MATERIAL_PATTERNS.search(lower) and has_mesh:
@@ -130,10 +124,6 @@ def classify_intent(
     if _ADVISORY_PATTERNS.search(lower) and not _CREATION_PATTERNS.search(lower) and not _BLENDER_PATTERNS.search(lower) and not _BAKE_PATTERNS.search(lower):
         reasons.append("Conversational question or 3D engineering advisory request detected")
         return IntentMatch("assistant_advice", 0.90, [], reasons)
-
-    if _UNREAL_PATTERNS.search(lower) and not _CREATION_PATTERNS.search(lower) and not _BLENDER_PATTERNS.search(lower) and not _BAKE_PATTERNS.search(lower):
-        reasons.append("Unreal Engine export keywords matched")
-        return IntentMatch("unreal_export", 0.92, [], reasons)
 
     # Explicit Blender / animation / rigging / Cycles-baking command
     wants_blender_direct = (
@@ -153,8 +143,6 @@ def classify_intent(
         reasons.append("Explicit Blender operation, animation, rigging, or scene instruction detected")
         if _EXPLICIT_MATERIAL_REQUEST.search(lower):
             _append_unique(secondary, "material_texture")
-        if _UNREAL_PATTERNS.search(lower):
-            _append_unique(secondary, "unreal_export")
         return IntentMatch("blender_operation", 0.93, secondary, reasons)
 
     # Requests modifying/optimizing an existing mesh
@@ -175,10 +163,6 @@ def classify_intent(
         reasons.append("Material/texture/baking request on model")
         _collect_secondary("material_texture")
         return IntentMatch("material_texture", 0.91, secondary, reasons)
-
-    if _UNREAL_PATTERNS.search(lower) and not _CREATION_PATTERNS.search(lower):
-        reasons.append("Unreal Engine preparation requested")
-        return IntentMatch("unreal_export", 0.87, [], reasons)
 
     if text and _CREATION_PATTERNS.search(lower):
         reasons.append("3D asset creation prompt detected")

@@ -416,8 +416,6 @@ class AnimationBaking:
         """Export clip in engine-ready format."""
         if format == "gltf":
             return self._export_gltf_animation(clip)
-        elif format == "unreal":
-            return self._export_unreal_animation(clip)
         elif format == "unity":
             return self._export_unity_animation(clip)
         else:
@@ -450,24 +448,6 @@ class AnimationBaking:
             }
         }
 
-    def _export_unreal_animation(self, clip: AnimationClip) -> Dict[str, Any]:
-        """Export as Unreal Engine animation sequence data."""
-        return {
-            "format": "unreal",
-            "sequence_name": clip.name,
-            "frame_rate": clip.fps,
-            "num_frames": clip.num_frames(),
-            "duration": clip.duration,
-            "data_only_manifest": True,
-            "binary_asset_written": False,
-            "tracks": {
-                bone: {
-                    "positions": track[:, :3].tolist(),
-                    "rotations": track[:, 3:].tolist(),
-                }
-                for bone, track in clip.tracks.items()
-            }
-        }
 
     def _export_unity_animation(self, clip: AnimationClip) -> Dict[str, Any]:
         """Export as Unity animation clip data."""

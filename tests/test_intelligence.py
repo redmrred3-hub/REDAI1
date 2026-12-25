@@ -41,10 +41,10 @@ def test_dimension_extraction(isolated_core):
 def test_conversational_assistant_advisory_inspect_and_compound_chain(isolated_core):
     # Keep this focused on assistant routing; the full generation/material/export
     # chain is exercised independently by test_full_integration.py.
-    advice = isolated_core.execute_command("How should I optimize polycount for Unreal Engine?")
+    advice = isolated_core.execute_command("How should I optimize mesh polycount for a real-time 3D asset?")
     assert advice["plan"]["task_type"] == "assistant_advice"
     assert "generation" not in advice
-    assert "Unreal Engine 5.8" in advice["assistant_reply"]
+    assert "Mesh" in advice["assistant_reply"]
     assert len(advice["suggestions"]) >= 2
 
     import trimesh

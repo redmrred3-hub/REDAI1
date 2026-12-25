@@ -71,7 +71,7 @@ _NEGATION_RULES: List[Tuple[re.Pattern[str], str]] = [
     (re.compile(r"\b(?:don'?t|do\s+not|without|skip|no|never)\s+(?:\w+\s+){0,3}?cameras?(?:\s+yet)?\b", re.I), "camera"),
     (re.compile(r"\b(?:don'?t|do\s+not|without|skip|no|never)\s+(?:\w+\s+){0,3}?(?:lights?|lighting)(?:\s+yet)?\b", re.I), "lighting"),
     (re.compile(r"\b(?:don'?t|do\s+not|without|skip|no|never)\s+(?:\w+\s+){0,3}?(?:render(?:ing)?|preview)(?:\s+yet)?\b", re.I), "render"),
-    (re.compile(r"\b(?:don'?t|do\s+not|without|skip|no|never)\s+(?:\w+\s+){0,3}?(?:export(?:ing)?|unreal|fbx)(?:\s+yet)?\b", re.I), "export"),
+    (re.compile(r"\b(?:don'?t|do\s+not|without|skip|no|never)\s+(?:\w+\s+){0,3}?(?:export(?:ing)?|fbx|glb)(?:\s+yet)?\b", re.I), "export"),
     (re.compile(r"\b(?:don'?t|do\s+not|without|skip|no|never)\s+(?:\w+\s+){0,3}?(?:animat(?:e|ion)|rig(?:ging)?)(?:\s+yet)?\b", re.I), "animation"),
     (re.compile(r"\b(?:keep\s+everything\s+else|keep\s+the\s+rest|keep\s+other\s+objects|only\s+delete|don'?t\s+clear\s+(?:the\s+)?scene)\b", re.I), "clear_scene"),
 ]
@@ -92,7 +92,7 @@ def _to_meters(val: float, unit: Optional[str]) -> float:
 class ParsedIntent:
     raw_prompt: str
     positive_prompt: str
-    primary_intent: str  # create_asset | modify_transform | modify_geometry | modify_material | prepare_model | prepare_unreal | setup_render | delete | undo | inspect | clarify
+    primary_intent: str  # create_asset | modify_transform | modify_geometry | modify_material | prepare_model | setup_render | delete | undo | inspect | clarify
     secondary_intents: List[str] = field(default_factory=list)
     asset_type: Optional[str] = None
     primitive: Optional[str] = None
@@ -135,7 +135,6 @@ class ParsedIntent:
     lighting_spec: Optional[Dict[str, Any]] = None
     render_spec: Optional[Dict[str, Any]] = None
     export_format: Optional[str] = None
-    wants_unreal: bool = False
     destructive_kind: Optional[str] = None  # delete_object | clear_scene
     exclusions: Set[str] = field(default_factory=set)
     constraints: Dict[str, Any] = field(default_factory=dict)
@@ -551,9 +550,8 @@ class IntentUnderstandingEngine:
         if asset_type in {"wooden_table", "gaming_desk"} and material_spec is None and "materials" not in exclusions:
             material_spec = dict(_MATERIAL_LIBRARY["dark_industrial" if asset_type == "gaming_desk" else "oak_wood"])
 
-        wants_unreal = bool(re.search(r"\b(?:unreal|ue5|ue\s*5)\b", low)) and "export" not in exclusions
-        export_fmt = "fbx" if (wants_unreal or "fbx" in low) else ("glb" if "export" in low and "export" not in exclusions else None)
-        wants_unwrap = bool("unwrap" in low or re.search(r"\buvs?\b", low) or "prepare" in low or wants_unreal)
+        export_fmt = "fbx" if ("fbx" in low and "export" not in exclusions) else ("glb" if "export" in low and "export" not in exclusions else None)
+        wants_unwrap = bool("unwrap" in low or re.search(r"\buvs?\b", low) or "prepare" in low)
         wants_organize = bool(re.search(r"\b(?:organize|collection|prepare\s+(?:the\s+)?model)\b", low) or asset_type == "gaming_desk")
 
         # Textures baking & Animation/Rigging
@@ -585,8 +583,8 @@ class IntentUnderstandingEngine:
             primary = "create_asset"
         elif render_spec is not None:
             primary = "setup_render"
-        elif wants_unreal or export_fmt == "fbx":
-            primary = "prepare_unreal"
+        elif export_fmt:
+            primary = "prepare_model"
         elif copy_mat or (material_spec and not bevel_spec and not axis_multipliers and not uniform_mult and not delta_loc and not wants_smooth):
             primary = "modify_material"
         elif axis_multipliers or uniform_mult is not None or delta_loc is not None or rot_deg is not None:
@@ -608,7 +606,7 @@ class IntentUnderstandingEngine:
         is_ctx = bool(
             contextual_ref
             or target_hint
-            or primary in {"modify_transform", "modify_geometry", "modify_material", "prepare_model", "prepare_unreal", "enhance_realism", "delete"}
+            or primary in {"modify_transform", "modify_geometry", "modify_material", "prepare_model", "enhance_realism", "delete"}
         )
 
         return ParsedIntent(
@@ -656,7 +654,6 @@ class IntentUnderstandingEngine:
             lighting_spec=light_spec,
             render_spec=render_spec,
             export_format=export_fmt,
-            wants_unreal=wants_unreal,
             destructive_kind=destructive_kind,
             exclusions=exclusions,
             constraints=constraints,
