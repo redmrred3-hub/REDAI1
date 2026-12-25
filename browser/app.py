@@ -617,9 +617,17 @@ def build_gradio_interface():
         if not name:
             raise gr.Error("Enter a project name.")
         project_path = core.library.create_project(name)
+        core.config.set("library.active_project", project_path.name)
+        core.config.save_user_config()
         projects = core.library.list_projects()
         choices = [("All projects", "")] + [(item["name"], item["name"]) for item in projects]
         return gr.update(choices=choices, value=project_path.name), ""
+
+    def _select_library_project(project: Optional[str], query: str = ""):
+        active_project = (project or "").strip()
+        core.config.set("library.active_project", active_project or "default")
+        core.config.save_user_config()
+        return _refresh_library(query, active_project)
 
     def _preview_library_asset(asset_id: Optional[str]):
         if not asset_id:
@@ -916,7 +924,7 @@ def build_gradio_interface():
                         lib_card = gr.HTML()
                         lib_dl = _file_box("Download", height=90, interactive=False)
                 lib_btn.click(_refresh_library, [lib_q, lib_project], [lib_table, lib_pick])
-                lib_project.change(_refresh_library, [lib_q, lib_project], [lib_table, lib_pick])
+                lib_project.change(_select_library_project, [lib_project, lib_q], [lib_table, lib_pick])
                 lib_create_project_btn.click(_create_library_project, [lib_new_project], [lib_project, lib_new_project])
                 lib_load_btn.click(_preview_library_asset, [lib_pick], [lib_3d, lib_dl, lib_card])
                 lib_del_btn.click(_delete_library_asset, [lib_pick, lib_q, lib_project], [lib_table, lib_pick])
