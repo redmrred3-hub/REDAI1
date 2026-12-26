@@ -1571,6 +1571,19 @@ def start_bridge_server(host: str = "127.0.0.1", port: int = 9876, token: Option
 
     task_queue: queue.Queue = queue.Queue()
     auth_token = token or os.environ.get("RED_AI_BLENDER_TOKEN", "")
+    # Never expose a command-execution socket on a non-loopback interface
+    # without a shared secret. Prefer a private VPN address (e.g. Tailscale),
+    # not a public port-forward.
+    import ipaddress
+    try:
+        is_loopback = ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        is_loopback = host.lower() == "localhost"
+    if not is_loopback and not auth_token:
+        raise RuntimeError(
+            "Refusing to bind the RED AI Blender bridge to a network interface without "
+            "RED_AI_BLENDER_TOKEN. Use a private VPN and a strong shared token."
+        )
 
     def _process_main_thread_queue():
         while not task_queue.empty():
@@ -1592,11 +1605,15 @@ def start_bridge_server(host: str = "127.0.0.1", port: int = 9876, token: Option
     def _handle_client(conn: socket.socket):
         with conn:
             data = b""
+            conn.settimeout(15.0)
             while not data.endswith(b"\n"):
                 chunk = conn.recv(65536)
                 if not chunk:
                     break
                 data += chunk
+                if len(data) > 64 * 1024 * 1024:
+                    conn.sendall((json.dumps({"ok": False, "error": "Request exceeds 64 MiB bridge limit."}) + "\n").encode("utf-8"))
+                    return
             if not data:
                 return
             try:
