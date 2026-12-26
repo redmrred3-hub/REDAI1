@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from collections import deque
+import base64
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 import logging
@@ -355,10 +356,75 @@ class BlenderController:
             }
 
         results = []
+        remote_transport = bool(os.environ.get("RED_AI_BLENDER_SOCKS5")) or self.host not in {"127.0.0.1", "localhost", "::1"}
+        if remote_transport:
+            # Remote Blender has a different filesystem. Transfer the selected
+            # model and retrieve exports instead of sending Kaggle file paths.
+            mesh_path = Path(str(local_mesh_path or self.core.understanding.context.active_mesh_path or ""))
+            if mesh_path.is_file() and not any(op.get("action") == "import_asset" for op in remapped_ops):
+                remapped_ops.insert(0, {
+                    "action": "import_asset",
+                    "params": {"filepath": str(mesh_path.resolve())},
+                })
         for op in remapped_ops:
+            action = op.get("action")
+            params = dict(op.get("params") or {})
+            if remote_transport and action == "import_asset":
+                source = Path(str(params.get("filepath") or ""))
+                if not source.is_file():
+                    raise BlenderConnectionError(
+                        f"Cannot transfer mesh to remote Blender; local file is missing: {source}",
+                        code="REMOTE_BLENDER_ASSET_MISSING",
+                        recoverable=True,
+                    )
+                if source.stat().st_size > 42 * 1024 * 1024:
+                    raise BlenderConnectionError(
+                        "Mesh exceeds the 42 MiB remote Blender transfer limit.",
+                        code="REMOTE_BLENDER_ASSET_TOO_LARGE",
+                        recoverable=True,
+                    )
+                resp = self.client.send({
+                    "action": "import_asset",
+                    "params": {
+                        "filename": source.name,
+                        "file_data_base64": base64.b64encode(source.read_bytes()).decode("ascii"),
+                    },
+                    "confirmed": True,
+                }, connect_timeout=self.connect_timeout)
+                if not resp.get("ok"):
+                    raise BlenderConnectionError(str(resp.get("error") or "Remote Blender import failed."), code="REMOTE_BLENDER_IMPORT_FAILED", recoverable=True)
+                results.append(resp)
+                continue
+            if remote_transport and action == "export_asset":
+                validated = validate_blender_operation(
+                    {"action": action, "params": params},
+                    allowed_roots=[
+                        self.core.config.path("workspace"),
+                        self.core.config.path("exports_dir"),
+                        self.core.config.path("output_dir"),
+                    ],
+                    confirm_destructive=confirm_destructive,
+                )
+                local_target = Path(str(params.get("filepath") or "RED_AI_Asset.glb"))
+                remote_params = dict(validated["params"])
+                remote_params["filepath"] = local_target.name
+                remote_params["return_base64"] = True
+                resp = self.client.send(
+                    {"action": action, "params": remote_params, "confirmed": True},
+                    connect_timeout=self.command_timeout,
+                )
+                if not resp.get("ok") or not resp.get("file_data_base64"):
+                    raise BlenderConnectionError(str(resp.get("error") or "Remote Blender export transfer failed."), code="REMOTE_BLENDER_EXPORT_FAILED", recoverable=True)
+                local_target.parent.mkdir(parents=True, exist_ok=True)
+                local_target.write_bytes(base64.b64decode(resp["file_data_base64"], validate=True))
+                resp["filepath"] = str(local_target)
+                resp["transferred_to_redai"] = True
+                results.append(resp)
+                continue
             results.append(self.execute_operation(op, confirm_destructive=confirm_destructive))
         return {
             "executed_live": True,
+            "remote_transport": remote_transport,
             "operation_count": len(results),
             "results": results,
         }
