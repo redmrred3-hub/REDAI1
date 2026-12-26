@@ -2,7 +2,9 @@
 from __future__ import annotations
 
 import json
+import os
 import socket
+import struct
 from typing import Any, Dict, Optional
 
 from core.exceptions import BlenderConnectionError
@@ -24,7 +26,8 @@ class BlenderSocketClient:
         encoded = (json.dumps(req) + "\n").encode("utf-8")
 
         try:
-            with socket.create_connection((self.host, self.port), timeout=connect_timeout) as sock:
+            proxy = os.environ.get("RED_AI_BLENDER_SOCKS5", "").strip()
+            with self._connect_socket(proxy, connect_timeout) as sock:
                 sock.settimeout(self.timeout)
                 sock.sendall(encoded)
                 chunks = []
@@ -52,6 +55,47 @@ class BlenderSocketClient:
                 f"Malformed JSON response from Blender bridge: {exc}",
                 code="BLENDER_BAD_RESPONSE",
             ) from exc
+
+    def _connect_socket(self, proxy: str, timeout: float):
+        """Connect directly or through a SOCKS5 proxy (for Tailscale userspace networking)."""
+        if not proxy:
+            return socket.create_connection((self.host, self.port), timeout=timeout)
+        if ":" not in proxy:
+            raise BlenderConnectionError("RED_AI_BLENDER_SOCKS5 must be HOST:PORT.", code="BLENDER_PROXY_CONFIG")
+        proxy_host, proxy_port = proxy.rsplit(":", 1)
+        sock = socket.create_connection((proxy_host.strip("[]"), int(proxy_port)), timeout=timeout)
+        try:
+            sock.sendall(b"\\x05\\x01\\x00")
+            greeting = sock.recv(2)
+            if greeting != b"\\x05\\x00":
+                raise OSError("SOCKS5 proxy does not allow unauthenticated local proxy connections.")
+            try:
+                packed_ip = socket.inet_aton(self.host)
+                address = b"\\x01" + packed_ip
+            except OSError:
+                host_bytes = self.host.encode("idna")
+                if len(host_bytes) > 255:
+                    raise ValueError("Blender bridge hostname is too long for SOCKS5.")
+                address = b"\\x03" + bytes([len(host_bytes)]) + host_bytes
+            sock.sendall(b"\\x05\\x01\\x00" + address + struct.pack("!H", self.port))
+            reply = sock.recv(4)
+            if len(reply) != 4 or reply[0] != 5 or reply[1] != 0:
+                raise OSError(f"SOCKS5 connection to Blender bridge failed (reply={reply!r}).")
+            atyp = reply[3]
+            if atyp == 1:
+                sock.recv(4)
+            elif atyp == 3:
+                length = sock.recv(1)
+                if not length:
+                    raise OSError("Incomplete SOCKS5 hostname response.")
+                sock.recv(length[0])
+            elif atyp == 4:
+                sock.recv(16)
+            sock.recv(2)
+            return sock
+        except Exception:
+            sock.close()
+            raise
 
     def bake_export_character_animation(
         self,
