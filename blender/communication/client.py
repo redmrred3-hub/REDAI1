@@ -65,19 +65,19 @@ class BlenderSocketClient:
         proxy_host, proxy_port = proxy.rsplit(":", 1)
         sock = socket.create_connection((proxy_host.strip("[]"), int(proxy_port)), timeout=timeout)
         try:
-            sock.sendall(b"\\x05\\x01\\x00")
+            sock.sendall(b"\x05\x01\x00")
             greeting = sock.recv(2)
-            if greeting != b"\\x05\\x00":
+            if greeting != b"\x05\x00":
                 raise OSError("SOCKS5 proxy does not allow unauthenticated local proxy connections.")
             try:
                 packed_ip = socket.inet_aton(self.host)
-                address = b"\\x01" + packed_ip
+                address = b"\x01" + packed_ip
             except OSError:
                 host_bytes = self.host.encode("idna")
                 if len(host_bytes) > 255:
                     raise ValueError("Blender bridge hostname is too long for SOCKS5.")
-                address = b"\\x03" + bytes([len(host_bytes)]) + host_bytes
-            sock.sendall(b"\\x05\\x01\\x00" + address + struct.pack("!H", self.port))
+                address = b"\x03" + bytes([len(host_bytes)]) + host_bytes
+            sock.sendall(b"\x05\x01\x00" + address + struct.pack("!H", self.port))
             reply = sock.recv(4)
             if len(reply) != 4 or reply[0] != 5 or reply[1] != 0:
                 raise OSError(f"SOCKS5 connection to Blender bridge failed (reply={reply!r}).")
