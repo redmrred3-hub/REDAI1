@@ -225,6 +225,68 @@ class MaterialTextureEngine:
 
     # ── High-level texture workflow methods ──
 
+    def _apply_pbr_maps_in_blender(
+        self, source_mesh: Path, output_glb: Path, maps: Dict[str, Any], material_name: str
+    ) -> Optional[Dict[str, Any]]:
+        """Apply generated PBR maps through the live Blender 5.1 bridge on a shared local filesystem."""
+        controller = self._get_blender_controller()
+        # Kaggle and the user's Windows Blender are different filesystems. Do
+        # not send Kaggle paths to a local Blender process; use the portable
+        # textured-GLB fallback there instead.
+        if str(getattr(self.core.config, "environment", "")).lower() == "kaggle":
+            return None
+        if controller.client.ping(connect_timeout=0.5) is None:
+            return None
+        clean_maps = {str(k): str(Path(v).resolve()) for k, v in maps.items() if v}
+        if not clean_maps or not Path(source_mesh).is_file():
+            return None
+        imported = controller.execute_batch(
+            [
+                {"action": "import_asset", "params": {"filepath": str(source_mesh.resolve())}},
+                {"action": "unwrap_uvs", "params": {"mode": "smart_project"}},
+            ],
+            save_bundle_if_offline=False,
+        )
+        results = imported.get("results") or []
+        active_mesh = next(
+            (item.get("active_mesh") for item in results if isinstance(item, dict) and item.get("active_mesh")),
+            None,
+        )
+        if not imported.get("executed_live") or not active_mesh:
+            return None
+        applied = controller.execute_batch(
+            [{
+                "action": "apply_pbr_textures",
+                "params": {
+                    "object_name": active_mesh,
+                    "material_name": material_name,
+                    "maps": clean_maps,
+                },
+            }],
+            save_bundle_if_offline=False,
+        )
+        if not applied.get("executed_live"):
+            return None
+        exported = controller.execute_batch(
+            [{
+                "action": "export_asset",
+                "params": {"filepath": str(output_glb.resolve()), "format": "glb"},
+            }],
+            save_bundle_if_offline=False,
+        )
+        if not exported.get("executed_live") or not output_glb.is_file() or output_glb.stat().st_size <= 0:
+            return None
+        return {
+            "engine": "Blender_5_1_PBR",
+            "mesh_path": str(output_glb),
+            "glb_path": str(output_glb),
+            "material_name": material_name,
+            "texture_maps": clean_maps,
+            "blender_object": active_mesh,
+            "blender_executed": True,
+            "size_bytes": output_glb.stat().st_size,
+        }
+
     def apply_material(
         self,
         mesh_path: Path | str,
@@ -307,17 +369,43 @@ class MaterialTextureEngine:
                     material_name=f"M_{preset_name}_Projected",
                 )
                 color_mode = "reference_image_projection"
+                engine_name = "RED_AI_Image_Projection"
+                blender_result = None
             else:
+                # Preferred local path: Blender 5.1 unwraps the mesh and wires
+                # generated albedo/roughness/metallic/normal/AO maps into its
+                # Principled BSDF. Kaggle uses the portable GLB packer because
+                # its filesystem is not the user's Windows Blender filesystem.
+                blender_result = None
+                if use_blender_bridge:
+                    try:
+                        blender_result = self._apply_pbr_maps_in_blender(
+                            src, out_glb, generated["maps"], f"M_{preset_name}"
+                        )
+                    except Exception as exc:
+                        log.info("Live Blender PBR path unavailable; using portable GLB packer: %s", exc)
+                if blender_result:
+                    self.core.understanding.context.active_mesh_path = str(out_glb)
+                    blender_result.update({
+                        "paint_used": False,
+                        "paint_status": paint_status,
+                        "baked_ao_curvature": baked_guides is not None,
+                        "preset": preset_name,
+                        "color_mode": "blender_pbr",
+                        "texture_resolution": generated["resolution"],
+                    })
+                    return blender_result
                 final_path = pack_pbr_glb(
                     mesh=mesh,
                     maps=generated["maps"],
                     output_glb=out_glb,
                     material_name=f"M_{preset_name}",
                 )
-                color_mode = "procedural_pbr"
+                color_mode = "procedural_pbr_fallback"
+                engine_name = "RED_AI_PBR_Engine"
             self.core.understanding.context.active_mesh_path = str(final_path)
             return {
-                "engine": "RED_AI_PBR_Engine",
+                "engine": engine_name,
                 "paint_used": False,
                 "paint_status": paint_status,
                 "baked_ao_curvature": baked_guides is not None,
@@ -328,6 +416,7 @@ class MaterialTextureEngine:
                 "mesh_path": str(final_path),
                 "glb_path": str(final_path),
                 "size_bytes": final_path.stat().st_size,
+                "blender_executed": bool(blender_result),
             }
         except Exception as exc:
             log.exception("Procedural PBR generation failed")
