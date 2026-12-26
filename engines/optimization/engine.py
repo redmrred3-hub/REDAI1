@@ -7,6 +7,8 @@ records that optimization was skipped instead of corrupting topology.
 from __future__ import annotations
 
 import logging
+import shutil
+import subprocess
 from pathlib import Path
 from typing import Any, Dict, Optional
 
@@ -152,6 +154,36 @@ class MeshOptimizationEngine:
         if not dst.is_file() or dst.stat().st_size < 128:
             raise ValidationError("Optimized mesh export failed.", code="OPTIMIZATION_EXPORT_FAILED")
 
+        meshoptimizer_report = {
+            "available": False,
+            "applied": False,
+            "tool": None,
+            "reason": "Native gltfpack executable was not found; RED AI's CPU geometry path was retained.",
+        }
+        if fmt in {"glb", "gltf"}:
+            configured_tool = str(self.core.config.get("external.meshoptimizer.gltfpack_path", "") or "").strip()
+            tool = configured_tool if configured_tool and Path(configured_tool).is_file() else shutil.which("gltfpack")
+            if tool:
+                meshoptimizer_report.update({"available": True, "tool": str(tool), "reason": None})
+                optimized_tmp = dst.with_name(f"{dst.stem}.meshoptimizer.tmp{dst.suffix}")
+                try:
+                    completed = subprocess.run(
+                        [str(tool), "-i", str(dst), "-o", str(optimized_tmp)],
+                        capture_output=True, text=True, timeout=180, check=False,
+                    )
+                    if completed.returncode == 0 and optimized_tmp.is_file() and optimized_tmp.stat().st_size >= 128:
+                        optimized_tmp.replace(dst)
+                        meshoptimizer_report.update({"applied": True, "reason": None})
+                    else:
+                        meshoptimizer_report["reason"] = (
+                            (completed.stderr or completed.stdout or "gltfpack did not produce a valid output.")[-1200:]
+                        )
+                except Exception as exc:
+                    meshoptimizer_report["reason"] = f"{type(exc).__name__}: {exc}"
+                finally:
+                    if optimized_tmp.exists():
+                        optimized_tmp.unlink()
+
         reduction = 0.0 if before["faces"] == 0 else round(
             (1.0 - after["faces"] / before["faces"]) * 100.0, 2
         )
@@ -164,6 +196,7 @@ class MeshOptimizationEngine:
             "after": after,
             "face_reduction_percent": reduction,
             "decimation": decimation,
+            "meshoptimizer": meshoptimizer_report,
             "uvs_present": getattr(getattr(mesh, "visual", None), "uv", None) is not None,
             "warnings": warnings,
         }
