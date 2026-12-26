@@ -81,6 +81,7 @@ def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--repo-dir", type=Path, default=DEFAULT_DIR)
     parser.add_argument("--install-deps", action="store_true")
+    parser.add_argument("--skip-blender-install", action="store_true", help="Skip installing Blender inside the Kaggle runtime.")
     args = parser.parse_args()
 
     root = checkout(args.repo_dir)
@@ -104,8 +105,19 @@ def main() -> int:
 
     # Fetch the pinned Hunyuan source code only; model weights stay in /kaggle/input.
     run([sys.executable, str(root / "scripts" / "kaggle_setup.py"), "--skip-preflight"], cwd=root)
-    print("\nSETUP COMPLETE: RED AI code and Hunyuan source are ready.")
+
+    # Install Blender in this same Kaggle Linux runtime. It runs headlessly;
+    # no Windows machine, desktop session, VPN, or external bridge is involved.
+    if Path("/kaggle").exists() and not args.skip_blender_install:
+        blender_installer = root / "scripts" / "install_blender_kaggle.py"
+        run([sys.executable, str(blender_installer)], cwd=root)
+        os.environ["BLENDER_EXECUTABLE"] = str(
+            Path("/kaggle/working/RED_AI_CORE/tools/blender-5.1.1-linux-x64/blender")
+        )
+
+    print("\nSETUP COMPLETE: RED AI code, Hunyuan source, and Kaggle Blender runtime are ready.")
     print("Next: launch Studio with: python browser/app.py --share")
+    print("Blender is started headlessly inside Kaggle automatically when a Blender operation is requested.")
     print("Launching Studio does not generate a model; generation starts only when you press a Studio generation button.")
     return 0
 
