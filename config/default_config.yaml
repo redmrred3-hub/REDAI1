@@ -182,13 +182,13 @@ blender:
   enable_terrain_creation: true
   enable_optimization: true
   default_preset: biped_simple
-  headless_mode: false
-  connect_timeout: 1.0
-  # Set host to the Blender PC's private VPN address in Kaggle via
-  # RED_AI_BLENDER_HOST; keep the tracked default loopback-only.
+  headless_mode: true
+  auto_install_in_kaggle: true
+  target_version: "5.1.1"
+  connect_timeout_sec: 5.0
   host: 127.0.0.1
   port: 9876
-  command_timeout_sec: 180.0
+  command_timeout_sec: 300.0
 
   # Auto-rig presets
   rig_presets:
