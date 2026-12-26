@@ -390,7 +390,7 @@ class MaterialTextureEngine:
         exported = controller.client.send({
             "action": "export_asset",
             "params": {
-                "filepath": str(Path.home() / remote_name),
+                "filepath": remote_name,
                 "format": "glb",
                 "return_base64": True,
             },
