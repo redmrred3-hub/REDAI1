@@ -6,6 +6,7 @@ Launch headless or GUI inside Blender 5.1+:
 """
 from __future__ import annotations
 
+import base64
 import hmac
 import json
 import math
@@ -14,6 +15,7 @@ from pathlib import Path
 import queue
 import socket
 import threading
+import tempfile
 import traceback
 from typing import Any, Dict, List, Optional
 
@@ -461,7 +463,20 @@ def execute_bpy_action(action: str, params: Dict[str, Any], confirmed: bool = Fa
         return {"ok": True, "object_name": prop_obj.name, "prop_type": prop_type, "polygons": len(prop_obj.data.polygons)}
 
     if action == "import_asset":
-        filepath = Path(str(params["filepath"]))
+        if params.get("file_data_base64"):
+            filename = Path(str(params.get("filename") or "RED_AI_Asset.glb")).name
+            transfer_dir = Path(tempfile.gettempdir()) / "redai_blender_bridge"
+            transfer_dir.mkdir(parents=True, exist_ok=True)
+            filepath = transfer_dir / filename
+            try:
+                raw_asset = base64.b64decode(str(params["file_data_base64"]), validate=True)
+            except Exception:
+                return {"ok": False, "error": "Invalid transferred asset payload."}
+            if len(raw_asset) > 48 * 1024 * 1024:
+                return {"ok": False, "error": "Transferred asset exceeds 48 MiB limit."}
+            filepath.write_bytes(raw_asset)
+        else:
+            filepath = Path(str(params["filepath"]))
         if not filepath.is_file():
             return {"ok": False, "error": f"Asset not found: {filepath}"}
         ext = filepath.suffix.lower()
@@ -632,8 +647,22 @@ def execute_bpy_action(action: str, params: Dict[str, Any], confirmed: bool = Fa
             output = nodes.new(type="ShaderNodeOutputMaterial")
             links.new(bsdf.outputs["BSDF"], output.inputs["Surface"])
         loaded = {}
-        for map_name, filepath in params["maps"].items():
-            image = bpy.data.images.load(str(filepath), check_existing=True)
+        for map_name, map_source in params["maps"].items():
+            if isinstance(map_source, dict) and map_source.get("data_base64"):
+                filename = Path(str(map_source.get("filename") or f"{map_name}.png")).name
+                transfer_dir = Path(tempfile.gettempdir()) / "redai_blender_bridge"
+                transfer_dir.mkdir(parents=True, exist_ok=True)
+                image_path = transfer_dir / filename
+                try:
+                    raw_map = base64.b64decode(str(map_source["data_base64"]), validate=True)
+                except Exception:
+                    return {"ok": False, "error": f"Invalid {map_name} map transfer payload."}
+                if len(raw_map) > 24 * 1024 * 1024:
+                    return {"ok": False, "error": f"{map_name} map exceeds 24 MiB limit."}
+                image_path.write_bytes(raw_map)
+            else:
+                image_path = Path(str(map_source))
+            image = bpy.data.images.load(str(image_path), check_existing=True)
             image.colorspace_settings.name = "sRGB" if map_name == "albedo" else "Non-Color"
             tex = nodes.new(type="ShaderNodeTexImage")
             tex.name = f"RED_AI_{map_name.upper()}_Texture"
@@ -1544,7 +1573,13 @@ def execute_bpy_action(action: str, params: Dict[str, Any], confirmed: bool = Fa
                 bpy.ops.export_mesh.stl(filepath=str(filepath))
         else:
             return {"ok": False, "error": f"Unsupported export format: {fmt}"}
-        return {"ok": True, "filepath": str(filepath), "size_bytes": filepath.stat().st_size if filepath.exists() else 0}
+        result = {"ok": True, "filepath": str(filepath), "size_bytes": filepath.stat().st_size if filepath.exists() else 0}
+        if params.get("return_base64") and filepath.is_file():
+            if filepath.stat().st_size > 48 * 1024 * 1024:
+                return {"ok": False, "error": "Export exceeds 48 MiB transfer limit."}
+            result["file_data_base64"] = base64.b64encode(filepath.read_bytes()).decode("ascii")
+            result["filename"] = filepath.name
+        return result
 
     if action == "delete_object":
         if not confirmed:
