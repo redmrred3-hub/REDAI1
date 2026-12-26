@@ -483,9 +483,18 @@ class RedAICore:
         rig_bundle = self.rigging.export_rig_bundle(skeleton, weights, out_dir / "Rig")
 
         from engines.animation.procedural import MotionParameters
-        clip = self.procedural_animation.generate_locomotion(
-            skeleton, motion_type=motion_type, params=MotionParameters(speed=float(speed))
-        )
+        # Use the full built-in animation catalogue (idle, look-around, jump,
+        # crouch, wave, point and turns) before falling back to locomotion-only
+        # motions (sprint, sneak and limp).
+        animation_library = self.procedural_animation.library
+        if motion_type in animation_library.procedural_generators:
+            clip = animation_library.get_animation(
+                motion_type, skeleton, params={"speed": float(speed)}
+            )
+        else:
+            clip = self.procedural_animation.generate_locomotion(
+                skeleton, motion_type=motion_type, params=MotionParameters(speed=float(speed))
+            )
         self.animation.register_skeleton(skeleton)
         clip_id = self.animation.register_clip(clip)
         self.animation.layers = [layer for layer in self.animation.layers if layer.name != "generated_preview"]
