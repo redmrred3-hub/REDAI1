@@ -264,7 +264,7 @@ class BlenderController:
         operations: List[Dict[str, Any]],
         local_mesh_path: Optional[Path | str] = None,
     ) -> List[Dict[str, Any]]:
-        """Remap Kaggle/remote Linux paths inside downloaded blender_ops_bundle.json to local PC paths."""
+        """Resolve paths in saved Blender operation bundles against the active RED AI runtime."""
         allowed_roots = [
             self.core.config.path("workspace").resolve(),
             self.core.config.path("exports_dir").resolve(),
@@ -309,7 +309,7 @@ class BlenderController:
                     resolved_fp = searched or fallback_mesh
                     if not resolved_fp:
                         raise BlenderConnectionError(
-                            f"Imported bundle references '{raw_fp}' which is missing on this PC; upload/select your local .glb first.",
+                            f"Imported bundle references '{raw_fp}' which is missing in this Kaggle runtime; select a generated or uploaded model in RED AI first.",
                             code="LOCAL_MESH_MISSING",
                             recoverable=True,
                         )
