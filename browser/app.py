@@ -247,7 +247,8 @@ def _make_asset_download_bundle(asset_path: str | Path) -> str:
 
 def build_gradio_interface():
     core = get_core()
-    def _file_box(label: str, height: Optional[int] = None, interactive: bool = True):        kw: Dict[str, Any] = {"label": label, "interactive": interactive}
+    def _file_box(label: str, height: Optional[int] = None, interactive: bool = True):
+        kw: Dict[str, Any] = {"label": label, "interactive": interactive}
         if height is not None and "height" in inspect.signature(gr.File.__init__).parameters:
             kw["height"] = height
         return gr.File(**kw)
@@ -1044,7 +1045,8 @@ def build_gradio_interface():
                     t_world = gr.Number(value=1000, precision=0, label="World width/depth (meters)")
                     t_run = gr.Button("Generate Terrain Package", variant="primary")
                 t_image = gr.Image(label="Generated Heightmap", type="filepath")
-                t_card = gr.HTML()                with gr.Accordion("Terrain Export Report", open=False):
+                t_card = gr.HTML()
+                with gr.Accordion("Terrain Export Report", open=False):
                     t_report = gr.Code(label="Terrain JSON", language="json")
                 t_run.click(_run_terrain, [t_prompt, t_resolution, t_seed, t_world], [t_image, t_card, t_report])
 
