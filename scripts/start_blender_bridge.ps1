@@ -1,6 +1,6 @@
 param(
     [string]$BlenderExe = "",
-    [string]$BindHost = "127.0.0.1",
+    [string]$BindHost = "",
     [int]$Port = 9876,
     [switch]$Background
 )
@@ -58,8 +58,28 @@ if (-not $BlenderExe -or -not (Test-Path $BlenderExe)) {
     exit 1
 }
 
+if (-not $BindHost) {
+    $BindHost = Get-NetIPAddress -AddressFamily IPv4 | Where-Object {
+        $parts = $_.IPAddress.Split('.')
+        $parts.Length -eq 4 -and $parts[0] -eq '100' -and ([int]$parts[1] -ge 64) -and ([int]$parts[1] -le 127)
+    } | Select-Object -First 1 -ExpandProperty IPAddress
+}
+if (-not $BindHost) {
+    throw "No Tailscale IPv4 address found. Install and sign in to Tailscale, or provide a private VPN bind address."
+}
+
+# A remote bridge must always authenticate. Generate a fresh high-entropy token.
+$TokenBytes = New-Object byte[] 32
+$rng = [System.Security.Cryptography.RandomNumberGenerator]::Create()
+$rng.GetBytes($TokenBytes)
+$rng.Dispose()
+$Token = [Convert]::ToBase64String($TokenBytes).TrimEnd('=').Replace('+','-').Replace('/','_')
+$TokenFile = Join-Path $RepoRoot ".redai-blender-token"
+[System.IO.File]::WriteAllText($TokenFile, $Token, [System.Text.Encoding]::ASCII)
+
 $env:RED_AI_BLENDER_HOST = $BindHost
 $env:RED_AI_BLENDER_PORT = "$Port"
+$env:RED_AI_BLENDER_TOKEN = $Token
 
 $BlenderArgs = @()
 if ($Background) {
@@ -69,7 +89,12 @@ $BlenderArgs += @("--python", $BridgeScript)
 
 Write-Host "Starting RED AI Blender Bridge..." -ForegroundColor Cyan
 Write-Host "Blender : $BlenderExe" -ForegroundColor DarkGray
-Write-Host "Listen  : ${BindHost}:${Port}" -ForegroundColor Green
+Write-Host "Listen  : $($BindHost):$Port (private VPN interface only)" -ForegroundColor Green
+Write-Host "Kaggle connection settings (keep token private):" -ForegroundColor Yellow
+Write-Host "  RED_AI_BLENDER_HOST=$BindHost"
+Write-Host "  RED_AI_BLENDER_PORT=$Port"
+Write-Host "  RED_AI_BLENDER_TOKEN=$Token"
+Write-Host "Token saved locally to .redai-blender-token; do not commit it."
 Write-Host "Script  : $BridgeScript" -ForegroundColor DarkGray
 Write-Host ""
 
