@@ -273,7 +273,6 @@ async function refreshPresetsAndLogs() {
   document.getElementById("setGuidance").value = cfg.generation?.default_guidance ?? 5.0;
   document.getElementById("setOctree").value = String(cfg.generation?.default_octree_resolution ?? 256);
   document.getElementById("setFaces").value = cfg.geometry?.target_max_faces ?? 100000;
-  document.getElementById("setUeScale").value = cfg.unreal?.unit_scale_cm ?? 100;
   document.getElementById("setBlenderExe").value = cfg.blender?.executable_path ?? "";
 }
 
@@ -547,7 +546,6 @@ window.addEventListener("DOMContentLoaded", () => {
           "generation.default_guidance": Number(document.getElementById("setGuidance").value),
           "generation.default_octree_resolution": Number(document.getElementById("setOctree").value),
           "geometry.target_max_faces": Number(document.getElementById("setFaces").value),
-          "unreal.unit_scale_cm": Number(document.getElementById("setUeScale").value),
           "blender.executable_path": document.getElementById("setBlenderExe").value.trim(),
         },
       }),
@@ -631,16 +629,6 @@ window.addEventListener("DOMContentLoaded", () => {
     });
     document.getElementById("geoOutputBox").textContent = JSON.stringify(res, null, 2);
     setActiveMesh(res.mesh_path);
-  };
-
-  document.getElementById("btnUnrealExport").onclick = async () => {
-    if (!state.activeMeshPath) return showAlert("Generate or select a mesh first.");
-    const res = await api("/api/unreal/export", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ mesh_path: state.activeMeshPath }),
-    });
-    document.getElementById("geoOutputBox").textContent = JSON.stringify(res, null, 2);
   };
 
   async function runMaterialAction(useCycles = false) {

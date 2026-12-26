@@ -717,7 +717,8 @@ class TaskPlanningEngine:
                 "params": animation_params,
                 "effect": f"Animate {anim_target} ({parsed.animation_type}, {parsed.animation_frames} frames)",
             })
-        if parsed.wants_bake_animation and anim_target:
+        exporting = bool(parsed.export_format) and "export" not in parsed.exclusions
+        if (parsed.wants_bake_animation or (parsed.wants_animation and exporting)) and anim_target:
             raw_steps.append({"action": "bake_animation", "params": {"target": anim_target, "frame_start": 1, "frame_end": parsed.animation_frames}, "effect": f"Bake keyframes for {anim_target}"})
 
         # 11. Camera, Lighting & Preview Render

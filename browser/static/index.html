@@ -90,7 +90,6 @@
         <div class="topbar-right">
           <span class="status-pill"><span class="status-dot red" id="pillHunyuanDot"></span><span id="pillHunyuanText">Hunyuan3D-2.1</span></span>
           <span class="status-pill"><span class="status-dot red" id="pillBlenderDot"></span><span id="pillBlenderText">Blender 5.1</span></span>
-          <span class="status-pill"><span class="status-dot green"></span>Unreal Engine 5.8</span>
           <button class="utility-btn" id="btnRefreshHealth" title="Sync hardware and model status">Sync</button>
           <button class="utility-btn" id="btnCreateBackup" title="Create verified workspace ZIP backup">Backup</button>
           <a class="utility-btn" href="/gradio" target="_blank" title="Open fallback Gradio studio view">Gradio</a>
@@ -324,13 +323,12 @@
       <section class="panel" id="sec-preview">
         <div class="card">
           <div class="panel-head">
-            <h2>3D Inspection, Repair &amp; Unreal Engine 5.8 Export</h2>
+            <h2>3D Inspection, Repair &amp; Export</h2>
             <div class="row-actions">
               <input type="file" id="previewUploadFile" accept=".glb,.gltf,.obj,.fbx,.stl,.ply" class="hidden" />
               <button class="btn-secondary" id="btnPreviewUploadMesh">Import GLB / Mesh</button>
               <button class="btn-secondary" id="btnGeoRepair">Repair &amp; Unwrap UVs</button>
               <button class="btn-secondary" id="btnGeoOptimize">Optimize (15k Faces)</button>
-              <button class="btn-primary" id="btnUnrealExport">Prepare Unreal Engine 5.8</button>
             </div>
           </div>
           <canvas id="mainPreviewCanvas" class="viewport-canvas viewport-lg"></canvas>
@@ -338,7 +336,7 @@
             <span id="mainPreviewInfo">Orbit: Left Drag | Zoom: Scroll</span>
             <a class="btn-secondary hidden" id="mainPreviewDownload" target="_blank">Download Active Asset</a>
           </div>
-          <pre class="code-box" id="geoOutputBox">Run geometry inspection or Unreal 5.8 validation to view report.</pre>
+          <pre class="code-box" id="geoOutputBox">Run geometry inspection to view report.</pre>
         </div>
       </section>
 
@@ -404,7 +402,7 @@
               <h2>Blender 5.1 Intelligence &amp; Bridge</h2>
               <span class="status-pill"><span class="status-dot red" id="blLiveDot"></span><span id="blLiveText">127.0.0.1:9876 Offline</span></span>
             </div>
-            <p class="muted">Generate a model on Kaggle (.glb), transfer to PC, then run cleanup, UVs, PBR materials, or Unreal FBX export in Blender 5.1.</p>
+            <p class="muted">Generate a model on Kaggle (.glb), transfer to PC, then run cleanup, UVs, PBR materials, or FBX export in Blender 5.1.</p>
             <div class="row-actions" id="blPresetChips">
               <button type="button" class="chip-btn" data-bl-prompt="Open Blender and import this model">Import Active GLB</button>
               <button type="button" class="chip-btn" data-bl-prompt="Cut 3 vents on front with boxcutter, hard ops bevel width 0.02, unwrap UVs">HOps + BoxCutter</button>
@@ -412,10 +410,10 @@
               <button type="button" class="chip-btn" data-bl-prompt="Add biped rig armature, animate turntable 120 frames, add camera and studio lighting">Rig + Turntable</button>
               <button type="button" class="chip-btn" data-bl-prompt="Add biped rig armature, animate wave 72 frames, bake animation">Wave + Bake Anim</button>
               <button type="button" class="chip-btn" data-bl-prompt="Add camera and cyber neon lighting, render preview">Render Preview</button>
-              <button type="button" class="chip-btn" data-bl-prompt="Prepare this asset for Unreal Engine">Unreal .FBX Export</button>
+              <button type="button" class="chip-btn" data-bl-prompt="Export this asset as FBX">Export .FBX</button>
             </div>
             <label>Blender Instruction</label>
-            <textarea id="blenderPrompt" rows="3" placeholder="Rig armature + animate turntable 120 frames / Bake AO + Normal / HOps bevel / Prepare Unreal FBX"></textarea>
+            <textarea id="blenderPrompt" rows="3" placeholder="Rig armature + animate turntable 120 frames / Bake AO + Normal / HOps bevel / Export FBX"></textarea>
             <div class="row-actions">
               <button class="btn-secondary" id="btnBlenderPlan">Translate Plan</button>
               <button class="btn-primary" id="btnBlenderExec">Execute / Export Bundle</button>
@@ -476,7 +474,6 @@
             <div><label>Target Max Faces</label><input id="setFaces" type="number" value="100000" /></div>
           </div>
           <div class="form-row">
-            <div><label>Unreal Unit Scale (cm)</label><input id="setUeScale" type="number" value="100" /></div>
             <div><label>Blender 5.1 Executable Path</label><input id="setBlenderExe" placeholder="Auto-detect or enter path to blender.exe" /></div>
           </div>
           <div id="settingsStatusCard" class="stat-tile hidden"></div>

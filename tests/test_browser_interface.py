@@ -88,10 +88,10 @@ def test_fastapi_studio_endpoints(isolated_core):
     assert bp.status_code == 200
     assert bp.json()["executed_live"] is False
 
-    # Unreal Engine 5.8 export endpoint
-    ue = client.post("/api/unreal/export", json={"mesh_path": mp.json()["glb_path"], "asset_name": "OakTable"})
-    assert ue.status_code == 200
-    assert ue.json()["asset_name"] == "SM_OakTable"
+    # One-click pipeline endpoint (used to fail with a removed keyword argument)
+    run = client.post("/api/pipeline/run", json={"mesh_path": mp.json()["glb_path"], "apply_material": False})
+    assert run.status_code == 200, run.text
+    assert client.post("/api/unreal/export", json={"mesh_path": "x"}).status_code in (404, 405)
 
     # Library listing, delete & secure download
     lib = client.get("/api/library")

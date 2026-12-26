@@ -1,6 +1,8 @@
 """Stage 5: 3D Mesh Inspection, Validation, Cleanup, UV Generation, Optimization, and Export."""
 from __future__ import annotations
 
+import os
+
 import logging
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
@@ -77,7 +79,7 @@ class MeshProcessingEngine:
             volume = None
         else:
             try:
-                components = len(mesh.split(only_watertight=False))
+                components = len(self._face_components(mesh))
             except Exception:
                 components = 1
             is_watertight = bool(mesh.is_watertight)
@@ -128,21 +130,38 @@ class MeshProcessingEngine:
         }
 
     @staticmethod
+    def _face_components(mesh: trimesh.Trimesh) -> List[np.ndarray]:
+        """Face indices of each connected piece.
+
+        Vertices are welded by position first, so UV seams do not count as separate
+        pieces. Unlike mesh.split(), no submeshes (or texture copies) are built.
+        """
+        verts = np.nan_to_num(np.asarray(mesh.vertices, dtype=np.float64))
+        faces = np.asarray(mesh.faces, dtype=np.int64)
+        tolerance = max(float(np.ptp(verts, axis=0).max()) * 1e-6, 1e-12)
+        _, welded = np.unique(np.round(verts / tolerance).astype(np.int64), axis=0, return_inverse=True)
+        adjacency = trimesh.graph.face_adjacency(faces=welded.reshape(-1)[faces])
+        return list(trimesh.graph.connected_components(adjacency, nodes=np.arange(len(faces)), min_len=1))
+
+    @staticmethod
     def _remove_floaters(mesh: trimesh.Trimesh, min_face_ratio: float = 0.005) -> trimesh.Trimesh:
         try:
-            parts = mesh.split(only_watertight=False)
+            parts = MeshProcessingEngine._face_components(mesh)
         except Exception:
             return mesh
         if len(parts) <= 1:
             return mesh
-        total_faces = max(1, len(mesh.faces))
-        largest = max(parts, key=lambda p: len(p.faces))
-        kept = [p for p in parts if (len(p.faces) / total_faces) >= min_face_ratio or p is largest]
-        if not kept:
-            return largest
-        if len(kept) == 1:
-            return kept[0]
-        return trimesh.util.concatenate(kept)
+        largest = max(range(len(parts)), key=lambda i: len(parts[i]))
+        keep = np.zeros(len(mesh.faces), dtype=bool)
+        for i, part in enumerate(parts):
+            if len(part) / len(mesh.faces) >= min_face_ratio or i == largest:
+                keep[part] = True
+        if keep.all():
+            return mesh
+        out = mesh.copy()
+        out.update_faces(keep)
+        out.remove_unreferenced_vertices()
+        return out
 
     @staticmethod
     def generate_uvs(mesh: trimesh.Trimesh, allow_xatlas: bool = True) -> trimesh.Trimesh:
@@ -153,7 +172,8 @@ class MeshProcessingEngine:
             return mesh
 
         # Use xatlas only when explicitly allowed and face count <= 45k; otherwise fast NumPy box projection runs in <0.2s
-        if allow_xatlas and len(faces) <= 45000:
+        # xatlas segfaults on single-core machines, which try/except cannot catch
+        if allow_xatlas and len(faces) <= 45000 and (os.cpu_count() or 1) > 1:
             try:
                 import xatlas
 

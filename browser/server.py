@@ -104,7 +104,6 @@ class AssetPipelineRequest(BaseModel):
     apply_material: bool = True
     optimize_mesh: bool = True
     target_faces: Optional[int] = None
-    prepare_unreal: bool = True
     texture_resolution: int = 512
     steps: int = 25
     async_mode: bool = False
@@ -140,12 +139,6 @@ class BlenderBundleRequest(BaseModel):
     local_mesh_path: Optional[str] = None
     execute: bool = False
     confirm_destructive: bool = False
-
-
-class UnrealExportRequest(BaseModel):
-    mesh_path: str
-    asset_name: Optional[str] = None
-    scale_to_centimeters: bool = False
 
 
 class SettingsUpdateRequest(BaseModel):
@@ -452,7 +445,6 @@ def create_app(core_instance=None, mount_gradio: bool = False) -> FastAPI:
                 apply_material=req.apply_material,
                 optimize_mesh=req.optimize_mesh,
                 target_faces=req.target_faces,
-                prepare_unreal=req.prepare_unreal,
                 texture_resolution=req.texture_resolution,
                 steps=req.steps,
             )
@@ -611,17 +603,6 @@ def create_app(core_instance=None, mount_gradio: bool = False) -> FastAPI:
             return core.blender_controller.inspect_scene()
         except RedAIError as exc:
             raise HTTPException(status_code=400, detail={"error": str(exc), "code": exc.code})
-
-    @app.post("/api/unreal/export")
-    def api_unreal_export(req: UnrealExportRequest):
-        try:
-            return core.unreal_exporter.prepare_asset(
-                mesh_path=req.mesh_path,
-                asset_name=req.asset_name,
-                scale_to_centimeters=req.scale_to_centimeters,
-            )
-        except (RedAIError, FileNotFoundError) as exc:
-            raise HTTPException(status_code=400, detail=str(exc))
 
     @app.get("/api/tasks")
     def api_tasks(limit: int = 50):
