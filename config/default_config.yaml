@@ -244,8 +244,9 @@ external:
 
   # meshoptimizer integration
   meshoptimizer:
-    enabled: false
+    enabled: true
     python_bindings: true  # via meshmagic
+    gltfpack_path: ""  # Optional native meshoptimizer gltfpack executable
 
   # Terrain3D integration
   terrain3d:
