@@ -337,21 +337,23 @@ class MaterialTextureEngine:
             return None
         allowed_map_names = {"albedo", "roughness", "metallic", "normal", "ao"}
         map_payloads = {}
+        total_map_bytes = 0
         for name, raw_path in maps.items():
             if name not in allowed_map_names or not raw_path:
                 continue
             map_path = Path(raw_path)
             if map_path.is_file():
-                if map_path.stat().st_size > 24 * 1024 * 1024:
-                    raise ValueError(f"{name} PBR map exceeds remote transfer limit.")
+                total_map_bytes += map_path.stat().st_size
+                if map_path.stat().st_size > 12 * 1024 * 1024 or total_map_bytes > 32 * 1024 * 1024:
+                    raise ValueError("PBR maps exceed the remote Blender bridge transfer limit.")
                 map_payloads[name] = {
                     "filename": map_path.name,
                     "data_base64": base64.b64encode(map_path.read_bytes()).decode("ascii"),
                 }
         if not map_payloads or not source_mesh.is_file():
             return None
-        if source_mesh.stat().st_size > 48 * 1024 * 1024:
-            raise ValueError("Mesh exceeds remote Blender bridge transfer limit (48 MiB).")
+        if source_mesh.stat().st_size > 42 * 1024 * 1024:
+            raise ValueError("Mesh exceeds remote Blender bridge transfer limit (42 MiB).")
 
         imported = controller.client.send({
             "action": "import_asset",
@@ -388,7 +390,7 @@ class MaterialTextureEngine:
         exported = controller.client.send({
             "action": "export_asset",
             "params": {
-                "filepath": str(Path(tempfile.gettempdir()) / remote_name),
+                "filepath": str(Path.home() / remote_name),
                 "format": "glb",
                 "return_base64": True,
             },
