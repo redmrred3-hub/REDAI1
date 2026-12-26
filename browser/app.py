@@ -237,9 +237,14 @@ def _make_asset_download_bundle(asset_path: str | Path) -> str:
         ):
             if candidate not in candidates:
                 candidates.append(candidate)
+    texture_dir = asset.parent / f"{asset.stem}_textures"
     with zipfile.ZipFile(bundle, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=4) as archive:
         for candidate in sorted(candidates):
             archive.write(candidate, arcname=candidate.name)
+        if texture_dir.is_dir():
+            for sidecar in sorted(texture_dir.rglob("*")):
+                if sidecar.is_file():
+                    archive.write(sidecar, arcname=str(Path("textures") / sidecar.relative_to(texture_dir)))
     return str(bundle)
 
 def build_gradio_interface():
@@ -392,7 +397,7 @@ def build_gradio_interface():
                     resolution=int(texture_res),
                     prefer_hunyuan_paint=False,
                     project_image_colors=False,
-                    use_blender_bridge=False,
+                    use_blender_bridge=True,
                     bake_mesh_maps=True,
                 )
                 final_mesh = material.get("glb_path") or material.get("mesh_path") or final_mesh
@@ -407,10 +412,31 @@ def build_gradio_interface():
                         motion_type=str(motion_type or "walk"), speed=float(motion_speed),
                     )
                     report["animation"] = animation
-                    report["rigging"] = {"status": "included_in_animation_rig", "blender_plan": animation.get("blender_plan")}
+                    plan_path = animation.get("blender_plan")
+                    report["rigging"] = {"status": "included_in_animation_rig", "blender_plan": plan_path}
                 else:
                     rig = core.rig_mesh(mesh_path=final_mesh, preset_name="biped_simple")
                     report["rigging"] = rig
+                    plan_path = rig.get("blender_plan")
+                # The remote Kaggle runtime cannot see the user's Windows files.
+                # Execute the generated plan only when RED AI and Blender share
+                # a local filesystem and the Blender bridge is already connected.
+                if str(getattr(core.config, "environment", "")).lower() != "kaggle" and plan_path:
+                    bridge = core.blender_controller
+                    if bridge.client.ping(connect_timeout=0.5) is not None:
+                        plan_data = json.loads(Path(plan_path).read_text(encoding="utf-8"))
+                        operations = plan_data.get("operations", plan_data if isinstance(plan_data, list) else [])
+                        if operations:
+                            report["blender_execution"] = bridge.execute_batch(
+                                operations, save_bundle_if_offline=False, local_mesh_path=final_mesh
+                            )
+                    else:
+                        report["blender_execution"] = {"executed_live": False, "reason": "Blender bridge is not connected."}
+                else:
+                    report["blender_execution"] = {
+                        "executed_live": False,
+                        "reason": "Kaggle and the local Blender PC do not share a filesystem; download the asset bundle for local Blender processing.",
+                    }
             except Exception as exc:
                 report["warnings"].append(f"Rig/animation stage: {type(exc).__name__}: {exc}")
         return final_mesh, report
@@ -1085,7 +1111,7 @@ def build_gradio_interface():
                             t_enhance = gr.Checkbox(value=True, label="Enhance prompt")
                             t_proj = gr.Checkbox(value=False, label="Project concept colors (extra processing)")
                             t_fallback = gr.Checkbox(value=True, label="Allow CPU parametric fallback")
-                            t_pbr = gr.Checkbox(value=True, label="Generate PBR material maps")
+                            t_pbr = gr.Checkbox(value=True, label="Generate PBR maps + apply in Blender when local bridge is connected")
                             t_mat_preset = gr.Dropdown(choices=list(MATERIAL_PRESETS.keys()), value="military_armor", label="Material preset")
                             t_tex_res = gr.Radio([512, 1024, 2048], value=1024, label="Texture resolution")
                             t_rig = gr.Checkbox(value=False, label="Prepare character rig for Blender")
