@@ -333,7 +333,86 @@ def build_gradio_interface():
         core.understanding.context.clear_chat()
         return _assistant_welcome(), ""
 
-    def _run_text3d(prompt: str, style: str, steps: int, octree: int, seed: int, allow_fallback: bool, project_colors: bool, enhance_p: bool):
+    def _animation_preview_card(name: str) -> str:
+        labels = {
+            "idle": "Idle stance", "idle_breathing": "Breathing idle",
+            "idle_look_around": "Look around", "walk": "Walk cycle", "run": "Run cycle",
+            "jump": "Jump", "crouch": "Crouch", "wave": "Wave", "point": "Point",
+            "turn_left": "Turn left", "turn_right": "Turn right",
+        }
+        safe = _esc(name)
+        return (
+            "<div class='m-card' style='display:flex;align-items:center;gap:14px'>"
+            "<svg width='76' height='76' viewBox='0 0 76 76' role='img' aria-label='Animation preview'>"
+            "<circle cx='38' cy='12' r='7' fill='#ed344f'/>"
+            "<path d='M38 20 L38 44 M38 26 L23 36 M38 26 L53 36 M38 44 L27 64 M38 44 L49 64' "
+            "stroke='#ff7183' stroke-width='5' stroke-linecap='round' fill='none'>"
+            "<animateTransform attributeName='transform' type='rotate' values='-5 38 38;5 38 38;-5 38 38' dur='1.2s' repeatCount='indefinite'/>"
+            "</path></svg><div><div class='m-card-head'>"
+            + _esc(labels.get(name, name.replace('_', ' ').title()))
+            + "</div><div class='m-pill ok'>Procedural preview • 30 FPS</div>"
+            "<div style='color:#a9949d;font-size:.78rem;margin-top:6px'>Preview silhouette; final motion is generated for the selected rig.</div>"
+            "</div></div>"
+        )
+
+    def _register_generated_asset(mesh_path, source_type: str, prompt: str, input_path=None, metadata=None):
+        """Persist every successful generated mesh in the Model Library."""
+        mesh = Path(mesh_path).expanduser().resolve()
+        if not mesh.is_file():
+            raise FileNotFoundError(f"Generated mesh is missing: {mesh}")
+        record = core.library.register_asset(
+            name=mesh.stem,
+            source_type=source_type,
+            mesh_path=mesh,
+            prompt=prompt or "",
+            input_path=input_path,
+            tags=["generated", source_type, "hunyuan3d"],
+            metadata=metadata or {},
+        )
+        core.understanding.context.active_mesh_path = str(record["mesh_path"])
+        return record
+
+    def _postprocess_generated_mesh(mesh_path, prompt, apply_pbr, material_preset, texture_res,
+                                    make_rig, make_animation, motion_type):
+        """Prepare PBR maps and Blender rig/animation plans as optional post-generation stages."""
+        final_mesh = str(mesh_path)
+        report = {"material": None, "rigging": None, "animation": None, "warnings": []}
+        if apply_pbr:
+            try:
+                material = core.texture.apply_material(
+                    mesh_path=final_mesh,
+                    prompt=prompt or "",
+                    preset=material_preset,
+                    resolution=int(texture_res),
+                    prefer_hunyuan_paint=False,
+                    project_image_colors=False,
+                    use_blender_bridge=False,
+                    bake_mesh_maps=True,
+                )
+                final_mesh = material.get("glb_path") or material.get("mesh_path") or final_mesh
+                report["material"] = material
+            except Exception as exc:
+                report["warnings"].append(f"PBR material stage: {type(exc).__name__}: {exc}")
+        if make_rig or make_animation:
+            try:
+                if make_animation:
+                    animation = core.generate_animation(
+                        mesh_path=final_mesh, preset_name="biped_simple",
+                        motion_type=str(motion_type or "idle"), speed=1.0,
+                    )
+                    report["animation"] = animation
+                    report["rigging"] = {"status": "included_in_animation_rig", "blender_plan": animation.get("blender_plan")}
+                else:
+                    rig = core.rig_mesh(mesh_path=final_mesh, preset_name="biped_simple")
+                    report["rigging"] = rig
+            except Exception as exc:
+                report["warnings"].append(f"Rig/animation stage: {type(exc).__name__}: {exc}")
+        return final_mesh, report
+
+    def _run_text3d(prompt: str, style: str, steps: int, octree: int, seed: int,
+                    allow_fallback: bool, project_colors: bool, enhance_p: bool,
+                    apply_pbr: bool, material_preset: str, texture_res: int,
+                    make_rig: bool, make_animation: bool, motion_type: str):
         try:
             res = core.text_to_3d.generate(
                 prompt=prompt,
@@ -345,25 +424,35 @@ def build_gradio_interface():
                 project_colors=bool(project_colors),
                 enhance_prompt=bool(enhance_p),
             )
+            generated = res["glb_path"]
+            final_mesh, post = _postprocess_generated_mesh(
+                generated, prompt, apply_pbr, material_preset, texture_res,
+                make_rig, make_animation, motion_type,
+            )
+            record = _register_generated_asset(final_mesh, "text_to_3d", prompt, metadata={"generation": res, "postprocess": post})
+            res["postprocess"] = post
+            res["library_asset_id"] = record["asset_id"]
+            res["glb_path"] = final_mesh
             geo = res.get("geometry") or {}
             ref_img = res.get("reference_image")
+            warnings = "; ".join(post.get("warnings") or [])
             card = _render_result_card(
                 "Text-to-3D Result",
                 [
                     ("Pipeline", res.get("pipeline", "text_to_3d")),
                     ("Mode", f"Neural {res.get('text_to_image_model') or 'T2I'} -> Hunyuan3D" if res.get("neural_generation") else f"Parametric {res.get('archetype', 'fallback')}"),
                     ("Verts / Faces", f"{geo.get('vertices', '-')} / {geo.get('faces', '-')}"),
-                    ("Duration", f"{res.get('duration_sec', '-')}s"),
+                    ("Library", record["asset_id"]),
                 ],
-                note=res.get("enhanced_prompt") or res.get("message", ""),
+                note=(res.get("enhanced_prompt") or res.get("message", "")) + (f" | {warnings}" if warnings else ""),
             )
-            return res["glb_path"], ref_img, _make_asset_download_bundle(res["glb_path"]), card, json.dumps(res, indent=2), _render_topbar_html(core)
+            return final_mesh, ref_img, _make_asset_download_bundle(final_mesh), card, json.dumps(res, indent=2), _render_topbar_html(core)
         except Exception as exc:
-            # Normalize both domain errors and unexpected runtime/dependency failures
-            # into a useful Studio message instead of leaking an unformatted traceback.
             raise gr.Error(f"{type(exc).__name__}: {exc}")
 
-    def _run_image3d(image, steps: int, guidance: float, octree: int, seed: int, rembg: bool, project_colors: bool):
+    def _run_image3d(image, steps: int, guidance: float, octree: int, seed: int, rembg: bool,
+                     project_colors: bool, apply_pbr: bool, material_preset: str, texture_res: int,
+                     make_rig: bool, make_animation: bool, motion_type: str):
         if image is None:
             raise gr.Error("Upload a reference image first.")
         try:
@@ -377,18 +466,31 @@ def build_gradio_interface():
                 project_colors=bool(project_colors),
                 export_formats=["glb"],
             )
+            generated = res["glb_path"]
+            final_mesh, post = _postprocess_generated_mesh(
+                generated, "Image-to-3D generated asset", apply_pbr, material_preset,
+                texture_res, make_rig, make_animation, motion_type,
+            )
+            record = _register_generated_asset(
+                final_mesh, "image_to_3d", "Image-to-3D generated asset",
+                input_path=image, metadata={"generation": res, "postprocess": post},
+            )
+            res["postprocess"] = post
+            res["library_asset_id"] = record["asset_id"]
+            res["glb_path"] = final_mesh
             geo = res.get("geometry") or {}
+            warnings = "; ".join(post.get("warnings") or [])
             card = _render_result_card(
                 "Image-to-3D Result",
                 [
                     ("Engine", res.get("engine")),
                     ("Color", res.get("color_mode")),
                     ("Verts / Faces", f"{geo.get('vertices', '-')} / {geo.get('faces', '-')}"),
-                    ("Duration", f"{res.get('duration_sec', '-')}s"),
+                    ("Library", record["asset_id"]),
                 ],
-                note=res.get("message", ""),
+                note=(res.get("message", "") + (f" | {warnings}" if warnings else "")),
             )
-            return res["glb_path"], _make_asset_download_bundle(res["glb_path"]), card, json.dumps(res, indent=2), _render_topbar_html(core)
+            return final_mesh, _make_asset_download_bundle(final_mesh), card, json.dumps(res, indent=2), _render_topbar_html(core)
         except Exception as exc:
             raise gr.Error(f"{type(exc).__name__}: {exc}")
 
@@ -445,12 +547,14 @@ def build_gradio_interface():
                 },
             )
             heightmap = (res.get("exports", {}).get("heightmap") or [None])[0]
+            terrain_info = res.get("terrain") or {}
+            lod_count = terrain_info.get("lod_count", terrain_info.get("lod_levels", 0))
             card = _render_result_card(
                 "Terrain Generated",
                 [
-                    ("Resolution", res["terrain"]["dimensions"]),
-                    ("Height range", str(res["terrain"]["height_range"])),
-                    ("LOD levels", res["terrain"]["lod_levels"]),
+                    ("Resolution", terrain_info.get("dimensions", "Unknown")),
+                    ("Height range", str(terrain_info.get("height_range", []))),
+                    ("LOD levels", lod_count),
                     ("Output", Path(res["output_dir"]).name),
                 ],
             )
@@ -724,7 +828,11 @@ def build_gradio_interface():
                     ("Size", f"{round(res.get('size_bytes', 0) / 1024.0, 1)} KB"),
                 ],
             )
-            return res["glb_path"], albedo_preview, res["glb_path"], card, json.dumps(res, indent=2)
+            record = _register_generated_asset(
+                res["glb_path"], "material_textured", prompt or preset,
+                metadata={"material_result": res},
+            )
+            return res["glb_path"], albedo_preview, _make_asset_download_bundle(res["glb_path"]), card, json.dumps({**res, "library_asset_id": record["asset_id"]}, indent=2)
         except Exception as exc:
             raise gr.Error(f"{type(exc).__name__}: {exc}")
 
@@ -961,45 +1069,67 @@ def build_gradio_interface():
             with gr.Tab("Text-to-3D", id="text_to_3d"):
                 with gr.Row():
                     with gr.Column(scale=1):
-                        t_prompt = gr.Textbox(label="Prompt", placeholder="Futuristic military armored vehicle")
+                        t_prompt = gr.Textbox(label="Prompt", placeholder="Describe one model or character")
                         t_style = gr.Textbox(label="Style", value="realistic")
                         with gr.Row():
-                            t_steps = gr.Slider(10, 50, value=int(core.config.get("generation.default_steps", 20)), step=5, label="3D Steps (Fast: 15–20)")
+                            t_steps = gr.Slider(10, 50, value=int(core.config.get("generation.default_steps", 20)), step=5, label="3D Steps")
                             t_seed = gr.Number(value=1234, label="Seed")
-                        t_octree = gr.Radio([192, 256, 320, 384], value=int(core.config.get("generation.default_octree_resolution", 192)), label="Resolution (192 faster)")
-                        t_enhance = gr.Checkbox(value=True, label="AI-enhance prompt for clean single-object 3D studio render")
-                        t_proj = gr.Checkbox(value=False, label="Project concept colors onto 3D mesh (adds processing time)")
-                        t_fallback = gr.Checkbox(value=True, label="Allow CPU parametric fallback if neural GPU/T2I unavailable")
+                        t_octree = gr.Radio([192, 256, 320, 384], value=int(core.config.get("generation.default_octree_resolution", 192)), label="Geometry Resolution")
+                        with gr.Accordion("Options — Processing, Blender, Materials & Animation", open=False):
+                            t_enhance = gr.Checkbox(value=True, label="Enhance prompt")
+                            t_proj = gr.Checkbox(value=False, label="Project concept colors (extra processing)")
+                            t_fallback = gr.Checkbox(value=True, label="Allow CPU parametric fallback")
+                            t_pbr = gr.Checkbox(value=True, label="Generate PBR material maps")
+                            t_mat_preset = gr.Dropdown(choices=list(MATERIAL_PRESETS.keys()), value="military_armor", label="Material preset")
+                            t_tex_res = gr.Radio([512, 1024, 2048], value=1024, label="Texture resolution")
+                            t_rig = gr.Checkbox(value=False, label="Prepare character rig for Blender")
+                            t_anim = gr.Checkbox(value=False, label="Prepare animation for Blender")
+                            t_motion = gr.Dropdown(choices=["idle", "idle_breathing", "idle_look_around", "walk", "run", "jump", "crouch", "wave", "point", "turn_left", "turn_right"], value="idle", label="Animation")
+                            t_anim_preview = gr.HTML("<div class='m-card'>Select an animation to see its preview.</div>")
+                            t_motion.change(lambda name: _animation_preview_card(name), inputs=[t_motion], outputs=[t_anim_preview], queue=False)
                         t_btn = gr.Button("Generate 3D", variant="primary")
-                        t_ref_img = gr.Image(label="Generated Concept Image", interactive=False, height=200)
+                        t_ref_img = gr.Image(label="Generated Concept Image", interactive=False, height=160)
                         t_card = gr.HTML()
-                        t_dl = _file_box("Download GLB", height=90, interactive=False)
+                        t_dl = _file_box("Download Model + Textures Bundle", height=90, interactive=False)
                     with gr.Column(scale=2):
                         t_model = gr.Model3D(label="3D Preview", height=580)
-                with gr.Accordion("Details", open=False):
+                with gr.Accordion("Generation Report", open=False):
                     t_status = gr.Code(label="Result JSON", language="json")
-                t_btn.click(_run_text3d, [t_prompt, t_style, t_steps, t_octree, t_seed, t_fallback, t_proj, t_enhance], [t_model, t_ref_img, t_dl, t_card, t_status, hero_banner], concurrency_limit=1, concurrency_id="gpu")
+                t_btn.click(_run_text3d, [t_prompt, t_style, t_steps, t_octree, t_seed, t_fallback, t_proj, t_enhance,
+                    t_pbr, t_mat_preset, t_tex_res, t_rig, t_anim, t_motion],
+                    [t_model, t_ref_img, t_dl, t_card, t_status, hero_banner], concurrency_limit=1, concurrency_id="gpu")
 
             with gr.Tab("Image-to-3D", id="image_to_3d"):
                 with gr.Row():
                     with gr.Column(scale=1):
                         i_img = gr.Image(label="Reference Image", type="filepath", height=230)
                         with gr.Row():
-                            i_steps = gr.Slider(10, 50, value=int(core.config.get("generation.default_steps", 20)), step=5, label="Steps (Fast: 15–20)")
+                            i_steps = gr.Slider(10, 50, value=int(core.config.get("generation.default_steps", 20)), step=5, label="3D Steps")
                             i_cfg = gr.Slider(1.0, 8.0, value=5.0, step=0.5, label="Guidance")
                         with gr.Row():
-                            i_oct = gr.Radio([192, 256, 320, 384], value=int(core.config.get("generation.default_octree_resolution", 192)), label="Resolution (192 faster)")
+                            i_oct = gr.Radio([192, 256, 320, 384], value=int(core.config.get("generation.default_octree_resolution", 192)), label="Geometry Resolution")
                             i_seed = gr.Number(value=1234, label="Seed")
-                        i_rembg = gr.Checkbox(value=True, label="Remove Background (RGB)")
-                        i_proj_color = gr.Checkbox(value=False, label="Project Input Colors (extra texture-processing time)")
+                        with gr.Accordion("Options — Processing, Blender, Materials & Animation", open=False):
+                            i_rembg = gr.Checkbox(value=True, label="Remove Background")
+                            i_proj_color = gr.Checkbox(value=False, label="Project Input Colors (extra processing)")
+                            i_pbr = gr.Checkbox(value=True, label="Generate PBR material maps")
+                            i_mat_preset = gr.Dropdown(choices=list(MATERIAL_PRESETS.keys()), value="military_armor", label="Material preset")
+                            i_tex_res = gr.Radio([512, 1024, 2048], value=1024, label="Texture resolution")
+                            i_rig = gr.Checkbox(value=False, label="Prepare character rig for Blender")
+                            i_anim = gr.Checkbox(value=False, label="Prepare animation for Blender")
+                            i_motion = gr.Dropdown(choices=["idle", "idle_breathing", "idle_look_around", "walk", "run", "jump", "crouch", "wave", "point", "turn_left", "turn_right"], value="idle", label="Animation")
+                            i_anim_preview = gr.HTML("<div class='m-card'>Select an animation to see its preview.</div>")
+                            i_motion.change(lambda name: _animation_preview_card(name), inputs=[i_motion], outputs=[i_anim_preview], queue=False)
                         i_btn = gr.Button("Generate 3D", variant="primary")
                         i_card = gr.HTML()
-                        i_dl = _file_box("Download GLB", height=90, interactive=False)
+                        i_dl = _file_box("Download Model + Textures Bundle", height=90, interactive=False)
                     with gr.Column(scale=2):
                         i_model = gr.Model3D(label="3D Viewport", height=580)
-                with gr.Accordion("Details", open=False):
+                with gr.Accordion("Generation Report", open=False):
                     i_status = gr.Code(label="Result JSON", language="json")
-                i_btn.click(_run_image3d, [i_img, i_steps, i_cfg, i_oct, i_seed, i_rembg, i_proj_color], [i_model, i_dl, i_card, i_status, hero_banner], concurrency_limit=1, concurrency_id="gpu")
+                i_btn.click(_run_image3d, [i_img, i_steps, i_cfg, i_oct, i_seed, i_rembg, i_proj_color,
+                    i_pbr, i_mat_preset, i_tex_res, i_rig, i_anim, i_motion],
+                    [i_model, i_dl, i_card, i_status, hero_banner], concurrency_limit=1, concurrency_id="gpu")
 
             with gr.Tab("3D Preview", id="preview"):
                 with gr.Row():
@@ -1017,7 +1147,7 @@ def build_gradio_interface():
                     p_report = gr.Code(label="Report JSON", language="json")
                 p_btn.click(_process_mesh, [p_file, p_opt, p_faces], [p_model, p_dl, p_card, p_report])
 
-            with gr.Tab("Materials", id="materials"):
+            with gr.Tab("Materials", id="materials", visible=False):
                 with gr.Row():
                     with gr.Column(scale=1):
                         with gr.Row():
@@ -1174,7 +1304,7 @@ def build_gradio_interface():
                     o_report = gr.Code(label="Optimization JSON", language="json")
                 o_run.click(_run_optimization, [o_mesh, o_faces], [o_file, o_card, o_report])
 
-            with gr.Tab("Animation & Rigging", id="animation"):
+            with gr.Tab("Animation & Rigging", id="animation", visible=False):
                 gr.Markdown("Generate a CPU rig template, normalized skinning weights, procedural animation clips, and a Blender execution plan. The source mesh is not modified until the Blender plan is explicitly executed.")
                 try:
                     animation_catalog = {
@@ -1224,7 +1354,7 @@ def build_gradio_interface():
                 a_report = gr.Code(label="Blender Plan JSON", language="json")
                 a_run.click(_blender_run, [a_prompt, a_live, a_confirm], [a_card, a_bundle, a_report])
 
-            with gr.Tab("Character & Motion Studio", id="character_motion"):
+            with gr.Tab("Character & Motion Studio", id="character_motion", visible=False):
                 gr.Markdown(
                     "Humanoit is the character-authoring editor. kimodo.cpp generates skeleton motion from text. "
                     "Import a Humanoit rigged GLB and a Kimodo animation GLB to register and retarget motion in RED AI. "
