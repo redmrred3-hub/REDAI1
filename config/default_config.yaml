@@ -20,6 +20,9 @@ datasets:
   shape_config_name: config.yaml
   paint_subfolder: hunyuan3d-paint-pbr-v2-1
   hunyuan3d_repo_subpath: third_party/Hunyuan3D-2.1
+  # Optional attached Quixel-style PBR material dataset (never launches Mixer).
+  # Leave blank to auto-discover compatible material folders under Kaggle input.
+  materials_root: ""
 
 app:
   name: RED AI
