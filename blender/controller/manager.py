@@ -36,10 +36,12 @@ class BlenderController:
 
     def __init__(self, core: Any):
         self.core = core
-        self.host = str(core.config.get("blender.host", "127.0.0.1"))
-        self.port = int(core.config.get("blender.port", 9876))
-        self.connect_timeout = float(core.config.get("blender.connect_timeout_sec", 5.0))
-        self.command_timeout = float(core.config.get("blender.command_timeout_sec", 120.0))
+        # Environment overrides let a Kaggle runtime connect to a private
+        # VPN/tunnel address without editing tracked project configuration.
+        self.host = str(os.environ.get("RED_AI_BLENDER_HOST") or core.config.get("blender.host", "127.0.0.1"))
+        self.port = int(os.environ.get("RED_AI_BLENDER_PORT") or core.config.get("blender.port", 9876))
+        self.connect_timeout = float(os.environ.get("RED_AI_BLENDER_CONNECT_TIMEOUT") or core.config.get("blender.connect_timeout_sec", 5.0))
+        self.command_timeout = float(os.environ.get("RED_AI_BLENDER_COMMAND_TIMEOUT") or core.config.get("blender.command_timeout_sec", 120.0))
         self.token = os.environ.get("RED_AI_BLENDER_TOKEN", "")
         self.client = BlenderSocketClient(self.host, self.port, timeout=self.command_timeout, token=self.token)
         self._process: Optional[subprocess.Popen] = None
