@@ -154,6 +154,14 @@ def _set_principled_input(bsdf, names: List[str], value: Any) -> bool:
     return False
 
 
+def _action_fcurves(action) -> list:
+    """F-curves of an action. Blender 5 removed Action.fcurves in favour of slotted channelbags."""
+    if hasattr(action, "fcurves"):
+        return list(action.fcurves)
+    return [curve for layer in action.layers for strip in layer.strips
+            for bag in strip.channelbags for curve in bag.fcurves]
+
+
 def _resolve_object(bpy, name: Optional[str]):
     """Resolve an explicitly named object exactly; never silently retarget edits.
 
@@ -635,7 +643,7 @@ def execute_bpy_action(action: str, params: Dict[str, Any], confirmed: bool = Fa
         mat.use_nodes = True
         if not obj.data.materials:
             obj.data.materials.append(mat)
-        elif mat not in obj.data.materials:
+        elif mat.name not in obj.data.materials:
             obj.data.materials[0] = mat
         tree = mat.node_tree
         nodes = tree.nodes
@@ -1059,7 +1067,6 @@ def execute_bpy_action(action: str, params: Dict[str, Any], confirmed: bool = Fa
         weights_path = params.get("weights_path")
         if target is not None and target.type == "MESH" and weights_path:
             import numpy as np
-            from pathlib import Path
             weight_file = Path(str(weights_path)).resolve()
             if not weight_file.is_file() or weight_file.suffix.lower() != ".npz" or weight_file.stat().st_size > 256 * 1024 * 1024:
                 return {"ok": False, "error": "Skinning weights file is missing, invalid, or exceeds 256 MiB."}
@@ -1148,10 +1155,9 @@ def execute_bpy_action(action: str, params: Dict[str, Any], confirmed: bool = Fa
                     pose_bone.rotation_quaternion = (float(sample[6]), float(sample[3]), float(sample[4]), float(sample[5]))
                     pose_bone.keyframe_insert(data_path="location", frame=frame, group=bone_name)
                     pose_bone.keyframe_insert(data_path="rotation_quaternion", frame=frame, group=bone_name)
-            if hasattr(new_action, "fcurves"):
-                for curve in new_action.fcurves:
-                    for key in curve.keyframe_points:
-                        key.interpolation = interpolation
+            for curve in _action_fcurves(new_action):
+                for key in curve.keyframe_points:
+                    key.interpolation = interpolation
             scene.render.fps = fps
             scene.frame_start = frame_start
             scene.frame_end = frame_start + len(next(iter(tracks.values()))) - 1
@@ -1201,8 +1207,8 @@ def execute_bpy_action(action: str, params: Dict[str, Any], confirmed: bool = Fa
             end[axis_idx] += 2.0 * math.pi
             obj.rotation_euler = tuple(end)
             obj.keyframe_insert(data_path="rotation_euler", index=axis_idx, frame=f_end)
-            if obj.animation_data and obj.animation_data.action and hasattr(obj.animation_data.action, "fcurves"):
-                for fc in obj.animation_data.action.fcurves:
+            if obj.animation_data and obj.animation_data.action:
+                for fc in _action_fcurves(obj.animation_data.action):
                     for kp in fc.keyframe_points:
                         kp.interpolation = "LINEAR"
         elif preset in {"hover", "idle_breathe", "walk_bounce"}:

@@ -338,6 +338,13 @@ class IntentUnderstandingEngine:
                 contextual_ref = cm.group(0)
                 break
 
+        # "Make a sphere and bevel it": here "it" is the object this request creates,
+        # so it must not be read as a reference to an earlier one.
+        if contextual_ref in {"it", "its"} and re.match(
+            r"\s*(?:please\s+)?(?:create|make|build|spawn|generate|design|model)\s+(?:a|an)\s", low
+        ):
+            contextual_ref = None
+
         use_other = bool(re.search(r"\bother\s+(?:object|model|mesh|part)\b", low))
         copy_mat = bool(re.search(r"\bsame\s+material\b", low))
 
@@ -550,7 +557,13 @@ class IntentUnderstandingEngine:
         if asset_type in {"wooden_table", "gaming_desk"} and material_spec is None and "materials" not in exclusions:
             material_spec = dict(_MATERIAL_LIBRARY["dark_industrial" if asset_type == "gaming_desk" else "oak_wood"])
 
-        export_fmt = "fbx" if ("fbx" in low and "export" not in exclusions) else ("glb" if "export" in low and "export" not in exclusions else None)
+        export_fmt = None
+        if "export" not in exclusions:
+            if "fbx" in low:
+                export_fmt = "fbx"
+            elif "export" in low:
+                named = re.search(r"\bexport\b.*?\b(obj|stl)\b", low)
+                export_fmt = named.group(1) if named else "glb"
         wants_unwrap = bool("unwrap" in low or re.search(r"\buvs?\b", low) or "prepare" in low)
         wants_organize = bool(re.search(r"\b(?:organize|collection|prepare\s+(?:the\s+)?model)\b", low) or asset_type == "gaming_desk")
 
