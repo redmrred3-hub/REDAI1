@@ -1138,7 +1138,7 @@ def build_gradio_interface():
                         t_model = gr.Model3D(label="3D Preview", height=580)
                 with gr.Accordion("Generation Report", open=False):
                     t_status = gr.Code(label="Result JSON", language="json")
-                t_btn.click(_run_text3d, [t_prompt, t_style, t_steps, t_octree, t_seed, t_fallback, t_proj, t_enhance,
+                t_gen_event = t_btn.click(_run_text3d, [t_prompt, t_style, t_steps, t_octree, t_seed, t_fallback, t_proj, t_enhance,
                     t_pbr, t_mat_preset, t_tex_res, t_rig, t_anim, t_motion, t_motion_speed],
                     [t_model, t_ref_img, t_dl, t_card, t_status, hero_banner], concurrency_limit=1, concurrency_id="gpu")
 
@@ -1181,7 +1181,7 @@ def build_gradio_interface():
                         i_model = gr.Model3D(label="3D Viewport", height=580)
                 with gr.Accordion("Generation Report", open=False):
                     i_status = gr.Code(label="Result JSON", language="json")
-                i_btn.click(_run_image3d, [i_img, i_steps, i_cfg, i_oct, i_seed, i_rembg, i_proj_color,
+                i_gen_event = i_btn.click(_run_image3d, [i_img, i_steps, i_cfg, i_oct, i_seed, i_rembg, i_proj_color,
                     i_pbr, i_mat_preset, i_tex_res, i_rig, i_anim, i_motion, i_motion_speed],
                     [i_model, i_dl, i_card, i_status, hero_banner], concurrency_limit=1, concurrency_id="gpu")
 
@@ -1256,6 +1256,9 @@ def build_gradio_interface():
                 lib_load_btn.click(_preview_library_asset, [lib_pick], [lib_3d, lib_dl, lib_card])
                 lib_verify_btn.click(_verify_library_asset, [lib_pick], [lib_card])
                 lib_del_btn.click(_delete_library_asset, [lib_pick, lib_q, lib_project], [lib_table, lib_pick])
+                # Refresh the catalog only after the generation callback has completed.
+                t_gen_event.then(_refresh_library, [lib_q, lib_project], [lib_table, lib_pick])
+                i_gen_event.then(_refresh_library, [lib_q, lib_project], [lib_table, lib_pick])
 
             with gr.Tab("Blender Control", id="blender"):
                 with gr.Row():
