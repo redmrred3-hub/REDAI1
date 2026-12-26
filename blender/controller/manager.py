@@ -370,7 +370,16 @@ class BlenderController:
             action = op.get("action")
             params = dict(op.get("params") or {})
             if remote_transport and action == "import_asset":
-                source = Path(str(params.get("filepath") or ""))
+                validated = validate_blender_operation(
+                    {"action": action, "params": params},
+                    allowed_roots=[
+                        self.core.config.path("workspace"),
+                        self.core.config.path("exports_dir"),
+                        self.core.config.path("output_dir"),
+                    ],
+                    confirm_destructive=confirm_destructive,
+                )
+                source = Path(str(validated["params"].get("filepath") or ""))
                 if not source.is_file():
                     raise BlenderConnectionError(
                         f"Cannot transfer mesh to remote Blender; local file is missing: {source}",
