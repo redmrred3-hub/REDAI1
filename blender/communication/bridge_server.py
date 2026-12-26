@@ -472,8 +472,8 @@ def execute_bpy_action(action: str, params: Dict[str, Any], confirmed: bool = Fa
                 raw_asset = base64.b64decode(str(params["file_data_base64"]), validate=True)
             except Exception:
                 return {"ok": False, "error": "Invalid transferred asset payload."}
-            if len(raw_asset) > 48 * 1024 * 1024:
-                return {"ok": False, "error": "Transferred asset exceeds 48 MiB limit."}
+            if len(raw_asset) > 42 * 1024 * 1024:
+                return {"ok": False, "error": "Transferred asset exceeds 42 MiB limit."}
             filepath.write_bytes(raw_asset)
         else:
             filepath = Path(str(params["filepath"]))
@@ -657,8 +657,8 @@ def execute_bpy_action(action: str, params: Dict[str, Any], confirmed: bool = Fa
                     raw_map = base64.b64decode(str(map_source["data_base64"]), validate=True)
                 except Exception:
                     return {"ok": False, "error": f"Invalid {map_name} map transfer payload."}
-                if len(raw_map) > 24 * 1024 * 1024:
-                    return {"ok": False, "error": f"{map_name} map exceeds 24 MiB limit."}
+                if len(raw_map) > 12 * 1024 * 1024:
+                    return {"ok": False, "error": f"{map_name} map exceeds 12 MiB limit."}
                 image_path.write_bytes(raw_map)
             else:
                 image_path = Path(str(map_source))
@@ -1575,8 +1575,8 @@ def execute_bpy_action(action: str, params: Dict[str, Any], confirmed: bool = Fa
             return {"ok": False, "error": f"Unsupported export format: {fmt}"}
         result = {"ok": True, "filepath": str(filepath), "size_bytes": filepath.stat().st_size if filepath.exists() else 0}
         if params.get("return_base64") and filepath.is_file():
-            if filepath.stat().st_size > 48 * 1024 * 1024:
-                return {"ok": False, "error": "Export exceeds 48 MiB transfer limit."}
+            if filepath.stat().st_size > 42 * 1024 * 1024:
+                return {"ok": False, "error": "Export exceeds 42 MiB transfer limit."}
             result["file_data_base64"] = base64.b64encode(filepath.read_bytes()).decode("ascii")
             result["filename"] = filepath.name
         return result
@@ -1666,7 +1666,7 @@ def start_bridge_server(host: str = "127.0.0.1", port: int = 9876, token: Option
             done = threading.Event()
             box: Dict[str, Any] = {}
             task_queue.put((req, done, box))
-            done.wait(timeout=120.0)
+            done.wait(timeout=300.0)
             resp = box.get("response", {"ok": False, "error": "Blender main-thread execution timed out."})
             conn.sendall((json.dumps(resp) + "\n").encode("utf-8"))
 
