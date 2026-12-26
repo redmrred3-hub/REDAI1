@@ -328,73 +328,89 @@ class MaterialTextureEngine:
     def _apply_pbr_maps_in_blender(
         self, source_mesh: Path, output_glb: Path, maps: Dict[str, Any], material_name: str
     ) -> Optional[Dict[str, Any]]:
-        """Apply generated PBR maps through the live Blender 5.1 bridge on a shared local filesystem."""
+        """Transfer a mesh and PBR maps to local or remote Blender and retrieve its GLB."""
+        import base64
+        import uuid
+
         controller = self._get_blender_controller()
-        # Kaggle and the user's Windows Blender are different filesystems. Do
-        # not send Kaggle paths to a local Blender process; use the portable
-        # textured-GLB fallback there instead.
-        if str(getattr(self.core.config, "environment", "")).lower() == "kaggle":
-            return None
-        if controller.client.ping(connect_timeout=0.5) is None:
+        if controller.client.ping(connect_timeout=1.0) is None:
             return None
         allowed_map_names = {"albedo", "roughness", "metallic", "normal", "ao"}
-        clean_maps = {
-            str(k): str(Path(v).resolve())
-            for k, v in maps.items()
-            if k in allowed_map_names and v
-        }
-        if not clean_maps or not Path(source_mesh).is_file():
+        map_payloads = {}
+        for name, raw_path in maps.items():
+            if name not in allowed_map_names or not raw_path:
+                continue
+            map_path = Path(raw_path)
+            if map_path.is_file():
+                if map_path.stat().st_size > 24 * 1024 * 1024:
+                    raise ValueError(f"{name} PBR map exceeds remote transfer limit.")
+                map_payloads[name] = {
+                    "filename": map_path.name,
+                    "data_base64": base64.b64encode(map_path.read_bytes()).decode("ascii"),
+                }
+        if not map_payloads or not source_mesh.is_file():
             return None
-        imported = controller.execute_batch(
-            [
-                {"action": "import_asset", "params": {"filepath": str(source_mesh.resolve())}},
-                {"action": "unwrap_uvs", "params": {"mode": "smart_project"}},
-            ],
-            save_bundle_if_offline=False,
-        )
-        results = imported.get("results") or []
-        active_mesh = next(
-            (item.get("active_mesh") for item in results if isinstance(item, dict) and item.get("active_mesh")),
-            None,
-        )
-        if not imported.get("executed_live") or not active_mesh:
-            return None
-        applied = controller.execute_batch(
-            [{
-                "action": "apply_pbr_textures",
-                "params": {
-                    "object_name": active_mesh,
-                    "material_name": material_name,
-                    "maps": clean_maps,
-                },
-            }],
-            save_bundle_if_offline=False,
-        )
-        if not applied.get("executed_live"):
-            return None
-        blender_export_path = self.core.config.path("exports_dir") / "Blender" / output_glb.name
-        blender_export_path.parent.mkdir(parents=True, exist_ok=True)
-        exported = controller.execute_batch(
-            [{
-                "action": "export_asset",
-                "params": {"filepath": str(blender_export_path.resolve()), "format": "glb"},
-            }],
-            save_bundle_if_offline=False,
-        )
-        if not exported.get("executed_live") or not blender_export_path.is_file() or blender_export_path.stat().st_size <= 0:
-            return None
-        import shutil
-        shutil.copy2(blender_export_path, output_glb)
+        if source_mesh.stat().st_size > 48 * 1024 * 1024:
+            raise ValueError("Mesh exceeds remote Blender bridge transfer limit (48 MiB).")
+
+        imported = controller.client.send({
+            "action": "import_asset",
+            "params": {
+                "filename": source_mesh.name,
+                "file_data_base64": base64.b64encode(source_mesh.read_bytes()).decode("ascii"),
+            },
+        }, connect_timeout=controller.connect_timeout)
+        if not imported.get("ok"):
+            raise RuntimeError(imported.get("error") or "Remote Blender mesh import failed.")
+        active_mesh = imported.get("active_mesh")
+        if not active_mesh:
+            raise RuntimeError("Blender imported the asset but did not find a mesh object.")
+
+        unwrapped = controller.client.send({
+            "action": "unwrap_uvs",
+            "params": {"object_name": active_mesh, "mode": "smart_project"},
+        }, connect_timeout=controller.connect_timeout)
+        if not unwrapped.get("ok"):
+            raise RuntimeError(unwrapped.get("error") or "Blender UV unwrapping failed.")
+
+        applied = controller.client.send({
+            "action": "apply_pbr_textures",
+            "params": {
+                "object_name": active_mesh,
+                "material_name": material_name,
+                "maps": map_payloads,
+            },
+        }, connect_timeout=controller.connect_timeout)
+        if not applied.get("ok"):
+            raise RuntimeError(applied.get("error") or "Blender PBR material application failed.")
+
+        remote_name = f"RED_AI_{uuid.uuid4().hex[:12]}.glb"
+        exported = controller.client.send({
+            "action": "export_asset",
+            "params": {
+                "filepath": str(Path(tempfile.gettempdir()) / remote_name),
+                "format": "glb",
+                "return_base64": True,
+            },
+        }, connect_timeout=controller.command_timeout)
+        if not exported.get("ok") or not exported.get("file_data_base64"):
+            raise RuntimeError(exported.get("error") or "Blender did not return the textured GLB.")
+        output_glb.parent.mkdir(parents=True, exist_ok=True)
+        output_glb.write_bytes(base64.b64decode(exported["file_data_base64"], validate=True))
+        if output_glb.stat().st_size <= 0:
+            raise RuntimeError("Blender returned an empty GLB.")
         return {
-            "engine": "Blender_5_1_PBR",
+            "engine": "Blender_5_1_Remote_PBR",
             "mesh_path": str(output_glb),
             "glb_path": str(output_glb),
             "material_name": material_name,
-            "texture_maps": clean_maps,
+            "texture_maps": {name: str(path) for name, path in maps.items() if name in allowed_map_names},
             "blender_object": active_mesh,
             "blender_executed": True,
+            "blender_transfer": "base64_tcp",
             "size_bytes": output_glb.stat().st_size,
         }
+
 
     def apply_material(
         self,
