@@ -17,8 +17,6 @@ if str(ROOT) not in sys.path:
 import gradio as gr
 from core import RedAIError, get_core
 from engines.texture.pbr_generator import MATERIAL_PRESETS
-from integrations.humanoit import configure_humanoit, inspect_glb2, inspect_humanoit, launch_humanoit
-from integrations.kimodo_cpp import inspect_kimodo_cpp, launch_kimodo_demo, retarget_kimodo_to_character
 
 RED_AI_LOGO = """
 <svg width="42" height="42" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -343,29 +341,6 @@ def build_gradio_interface():
         core.understanding.context.clear_chat()
         return _assistant_welcome(), ""
 
-    def _animation_preview_card(name: str) -> str:
-        labels = {
-            "idle": "Idle stance", "idle_breathing": "Breathing idle",
-            "idle_look_around": "Look around", "walk": "Walk cycle", "run": "Run cycle",
-            "sprint": "Sprint cycle", "sneak": "Sneak cycle", "limp": "Limp cycle",
-            "jump": "Jump", "crouch": "Crouch", "wave": "Wave", "point": "Point",
-            "turn_left": "Turn left", "turn_right": "Turn right",
-        }
-        safe = _esc(name)
-        return (
-            "<div class='m-card' style='display:flex;align-items:center;gap:14px'>"
-            "<svg width='76' height='76' viewBox='0 0 76 76' role='img' aria-label='Animation preview'>"
-            "<circle cx='38' cy='12' r='7' fill='#ed344f'/>"
-            "<path d='M38 20 L38 44 M38 26 L23 36 M38 26 L53 36 M38 44 L27 64 M38 44 L49 64' "
-            "stroke='#ff7183' stroke-width='5' stroke-linecap='round' fill='none'>"
-            "<animateTransform attributeName='transform' type='rotate' values='-5 38 38;5 38 38;-5 38 38' dur='1.2s' repeatCount='indefinite'/>"
-            "</path></svg><div><div class='m-card-head'>"
-            + _esc(labels.get(name, name.replace('_', ' ').title()))
-            + "</div><div class='m-pill ok'>Procedural preview • 30 FPS</div>"
-            "<div style='color:#a9949d;font-size:.78rem;margin-top:6px'>Preview silhouette; final motion is generated for the selected rig.</div>"
-            "</div></div>"
-        )
-
     def _register_generated_asset(mesh_path, source_type: str, prompt: str, input_path=None, metadata=None):
         """Persist every successful generated mesh in the Model Library."""
         mesh = Path(mesh_path).expanduser().resolve()
@@ -383,11 +358,10 @@ def build_gradio_interface():
         core.understanding.context.active_mesh_path = str(record["mesh_path"])
         return record
 
-    def _postprocess_generated_mesh(mesh_path, prompt, apply_pbr, material_preset, texture_res,
-                                    make_rig, make_animation, motion_type, motion_speed=1.0):
-        """Prepare PBR maps and Blender rig/animation plans as optional post-generation stages."""
+    def _postprocess_generated_mesh(mesh_path, prompt, apply_pbr, material_preset, texture_res):
+        """Apply optional PBR materials; RED AI focuses on static 3D asset creation."""
         final_mesh = str(mesh_path)
-        report = {"material": None, "rigging": None, "animation": None, "warnings": []}
+        report = {"material": None, "warnings": []}
         if apply_pbr:
             try:
                 material = core.texture.apply_material(
@@ -404,47 +378,11 @@ def build_gradio_interface():
                 report["material"] = material
             except Exception as exc:
                 report["warnings"].append(f"PBR material stage: {type(exc).__name__}: {exc}")
-        if make_rig or make_animation:
-            try:
-                if make_animation:
-                    animation = core.generate_animation(
-                        mesh_path=final_mesh, preset_name="biped_simple",
-                        motion_type=str(motion_type or "walk"), speed=float(motion_speed),
-                    )
-                    report["animation"] = animation
-                    plan_path = animation.get("blender_plan")
-                    report["rigging"] = {"status": "included_in_animation_rig", "blender_plan": plan_path}
-                else:
-                    rig = core.rig_mesh(mesh_path=final_mesh, preset_name="biped_simple")
-                    report["rigging"] = rig
-                    plan_path = rig.get("blender_plan")
-                # The remote Kaggle runtime cannot see the user's Windows files.
-                # Execute the generated plan only when RED AI and Blender share
-                # a local filesystem and the Blender bridge is already connected.
-                if str(getattr(core.config, "environment", "")).lower() != "kaggle" and plan_path:
-                    bridge = core.blender_controller
-                    if bridge.client.ping(connect_timeout=0.5) is not None:
-                        plan_data = json.loads(Path(plan_path).read_text(encoding="utf-8"))
-                        operations = plan_data.get("operations", plan_data if isinstance(plan_data, list) else [])
-                        if operations:
-                            report["blender_execution"] = bridge.execute_batch(
-                                operations, save_bundle_if_offline=False, local_mesh_path=final_mesh
-                            )
-                    else:
-                        report["blender_execution"] = {"executed_live": False, "reason": "Blender bridge is not connected."}
-                else:
-                    report["blender_execution"] = {
-                        "executed_live": False,
-                        "reason": "Kaggle and the local Blender PC do not share a filesystem; download the asset bundle for local Blender processing.",
-                    }
-            except Exception as exc:
-                report["warnings"].append(f"Rig/animation stage: {type(exc).__name__}: {exc}")
         return final_mesh, report
 
     def _run_text3d(prompt: str, style: str, steps: int, octree: int, seed: int,
                     allow_fallback: bool, project_colors: bool, enhance_p: bool,
-                    apply_pbr: bool, material_preset: str, texture_res: int,
-                    make_rig: bool, make_animation: bool, motion_type: str, motion_speed: float):
+                    apply_pbr: bool, material_preset: str, texture_res: int):
         try:
             res = core.text_to_3d.generate(
                 prompt=prompt,
@@ -459,7 +397,6 @@ def build_gradio_interface():
             generated = res["glb_path"]
             final_mesh, post = _postprocess_generated_mesh(
                 generated, prompt, apply_pbr, material_preset, texture_res,
-                make_rig, make_animation, motion_type, motion_speed,
             )
             record = _register_generated_asset(final_mesh, "text_to_3d", prompt, metadata={"pipeline": "text_to_3d", "postprocess": {key: (value.get("status") if isinstance(value, dict) else None) for key, value in post.items() if key != "warnings"}, "warnings": post.get("warnings", [])})
             res["postprocess"] = post
@@ -483,8 +420,7 @@ def build_gradio_interface():
             raise gr.Error(f"{type(exc).__name__}: {exc}")
 
     def _run_image3d(image, steps: int, guidance: float, octree: int, seed: int, rembg: bool,
-                     project_colors: bool, apply_pbr: bool, material_preset: str, texture_res: int,
-                     make_rig: bool, make_animation: bool, motion_type: str, motion_speed: float):
+                     project_colors: bool, apply_pbr: bool, material_preset: str, texture_res: int):
         if image is None:
             raise gr.Error("Upload a reference image first.")
         try:
@@ -501,7 +437,7 @@ def build_gradio_interface():
             generated = res["glb_path"]
             final_mesh, post = _postprocess_generated_mesh(
                 generated, "Image-to-3D generated asset", apply_pbr, material_preset,
-                texture_res, make_rig, make_animation, motion_type, motion_speed,
+                texture_res,
             )
             record = _register_generated_asset(
                 final_mesh, "image_to_3d", "Image-to-3D generated asset",
@@ -620,251 +556,6 @@ def build_gradio_interface():
                 note="This builds the requested artifacts; live GPU/Blender execution is verified separately.",
             )
             return res["final_mesh"], res["final_mesh"], card, json.dumps(res, indent=2)
-        except Exception as exc:
-            raise gr.Error(f"{type(exc).__name__}: {exc}")
-
-    def _run_auto_rig(mesh_file, preset_name: str, method: str, max_influences: int):
-        target = _resolve_file(mesh_file) or core.understanding.context.active_mesh_path
-        if not target:
-            raise gr.Error("Generate or select a mesh first.")
-        try:
-            result = core.rig_mesh(
-                mesh_path=target,
-                preset_name=preset_name,
-                skinning_method=method,
-                max_influences=int(max_influences),
-            )
-            card = _render_result_card(
-                "Rig Data Created",
-                [
-                    ("Rig preset", result["preset"]),
-                    ("Bones", result["bundle"]["bone_count"]),
-                    ("Vertices", result["bundle"]["vertex_count"]),
-                    ("Weights", Path(result["bundle"]["weights_path"]).name),
-                ],
-                note="This creates a CPU skeleton/weight bundle and a Blender execution plan. It does not modify the source mesh or run Blender.",
-            )
-            return result["bundle"]["manifest_path"], card, json.dumps(result, indent=2)
-        except Exception as exc:
-            raise gr.Error(f"{type(exc).__name__}: {exc}")
-
-    def _run_animation_generation(mesh_file, preset_name: str, motion_type: str,
-                                  speed: float, method: str, max_influences: int):
-        target = _resolve_file(mesh_file) or core.understanding.context.active_mesh_path
-        if not target:
-            raise gr.Error("Generate or select a mesh first.")
-        try:
-            result = core.generate_animation(
-                mesh_path=target,
-                preset_name=preset_name,
-                motion_type=motion_type,
-                speed=float(speed),
-                skinning_method=method,
-                max_influences=int(max_influences),
-            )
-            card = _render_result_card(
-                "Procedural Animation Data Created",
-                [
-                    ("Motion", result["motion_type"]),
-                    ("Duration", f"{result['duration_seconds']:.2f}s"),
-                    ("FPS / Frames", f"{result['fps']} / {result['frames']}"),
-                    ("Rig preset", result["preset"]),
-                ],
-                note="The clip, preview data, rig bundle, and Blender execution plan are saved. A skinned animated GLB requires the Blender execution stage.",
-            )
-            return result["animation_clip"], result["blender_plan"], card, json.dumps(result, indent=2)
-        except Exception as exc:
-            raise gr.Error(f"{type(exc).__name__}: {exc}")
-
-    def _refresh_character_integrations():
-        humanoit = inspect_humanoit(core.config)
-        kimodo = inspect_kimodo_cpp(core.config)
-        payload = {"humanoit": humanoit, "kimodo_cpp": kimodo}
-        card = _render_result_card(
-            "Character & Motion Tool Status",
-            [
-                ("Humanoit", "Ready" if humanoit.get("can_launch") else "Setup required / remote"),
-                ("Node.js", humanoit.get("node_version")),
-                ("kimodo.cpp", "Ready" if kimodo.get("ready_to_launch") else "Setup required"),
-                ("Go", kimodo.get("go_version")),
-            ],
-            note="Read-only inspection. No repositories, weights, characters, or animations are downloaded or generated.",
-        )
-        return card, json.dumps(payload, indent=2)
-
-    def _save_character_tool_paths(h_path, h_url, k_path, k_models, k_port):
-        try:
-            configure_humanoit(core.config, str(h_path or ""), str(h_url or "http://127.0.0.1:5848/editor"))
-            core.config.set("integrations.kimodo_cpp.repository_path", str(k_path or "").strip())
-            core.config.set("integrations.kimodo_cpp.models_path", str(k_models or "").strip())
-            core.config.set("integrations.kimodo_cpp.port", int(k_port))
-            saved = core.config.save_user_config()
-            card, payload = _refresh_character_integrations()
-            return card, payload, f"Saved integration settings to {saved}"
-        except Exception as exc:
-            raise gr.Error(f"{type(exc).__name__}: {exc}")
-
-    def _launch_humanoit_editor():
-        try:
-            result = launch_humanoit(core.config)
-            card = _render_result_card(
-                "Humanoit Editor",
-                [("Started", result.get("started")), ("PID", result.get("pid") or "-"), ("URL", result.get("url"))],
-                note="This starts the already-installed local editor only. It does not run the publisher setup or download character assets.",
-            )
-            return card, json.dumps(result, indent=2)
-        except Exception as exc:
-            raise gr.Error(f"{type(exc).__name__}: {exc}")
-
-    def _launch_kimodo_motion_demo():
-        try:
-            result = launch_kimodo_demo(core.config)
-            card = _render_result_card(
-                "kimodo.cpp Motion Demo",
-                [("Started", result.get("started")), ("PID", result.get("pid") or "-"), ("URL", result.get("url"))],
-                note="The demo server starts only. Motion generation happens only after the user opens the demo and submits a prompt.",
-            )
-            return card, json.dumps(result, indent=2)
-        except Exception as exc:
-            raise gr.Error(f"{type(exc).__name__}: {exc}")
-
-    def _import_humanoit_character(file_obj, project_name):
-        target = _resolve_file(file_obj)
-        if not target:
-            raise gr.Error("Upload a Humanoit rigged character GLB first.")
-        try:
-            glb_report = inspect_glb2(target)
-            record = core.library.register_asset(
-                name=Path(target).stem,
-                source_type="humanoit_character",
-                mesh_path=target,
-                project=(str(project_name or "").strip() or None),
-                tags=["character", "humanoit", "rigged" if glb_report.get("has_rig") else "static"],
-                metadata={"character_authoring": "Humanoit", "gltf": glb_report},
-            )
-            card = _render_result_card(
-                "Humanoit Character Imported",
-                [
-                    ("Asset ID", record["asset_id"]),
-                    ("Meshes", glb_report["mesh_count"]),
-                    ("Skins / Rigs", glb_report["skin_count"]),
-                    ("Animation clips", glb_report["animation_count"]),
-                ],
-                note="The original GLB is copied into the RED AI Model Library. Its rig and animation data are preserved in the GLB file.",
-            )
-            return card, json.dumps({"asset": record, "glb": glb_report}, indent=2)
-        except Exception as exc:
-            raise gr.Error(f"{type(exc).__name__}: {exc}")
-
-    def _retarget_kimodo_animation(motion_file, character_file, fps):
-        motion_path = _resolve_file(motion_file)
-        character_path = _resolve_file(character_file)
-        if not motion_path or not character_path:
-            raise gr.Error("Upload both a Kimodo skeleton-animation GLB and a Humanoit rigged character GLB.")
-        try:
-            result = retarget_kimodo_to_character(
-                motion_path=motion_path,
-                character_path=character_path,
-                core=core,
-                fps=int(fps),
-            )
-            card = _render_result_card(
-                "Kimodo Motion Retargeted",
-                [
-                    ("Source joints", result["source_joint_count"]),
-                    ("Character joints", result["target_joint_count"]),
-                    ("Mapped joints", result["mapped_joint_count"]),
-                    ("Registered clips", len(result["clips"])),
-                ],
-                note=result["note"],
-            )
-            active_clip_id = result["clips"][0]["clip_id"] if result.get("clips") else None
-            return card, json.dumps(result, indent=2), active_clip_id
-        except Exception as exc:
-            raise gr.Error(f"{type(exc).__name__}: {exc}")
-
-    def _bake_export_retargeted_character(clip_id, armature_name, output_path, export_format, export_fps, frame_start):
-        if not clip_id:
-            raise gr.Error("Import and retarget a Kimodo motion clip first.")
-        target = str(armature_name or "").strip()
-        destination = str(output_path or "").strip()
-        if not target:
-            raise gr.Error("Enter the exact Blender armature object name.")
-        if not destination:
-            raise gr.Error("Enter an output path visible to the Blender runtime.")
-        clip = core.animation.clips.get(str(clip_id))
-        if clip is None:
-            raise gr.Error("The selected retargeted clip is no longer registered. Import and retarget it again.")
-        tracks = {}
-        for bone_name, samples in clip.tracks.items():
-            rows = samples.tolist() if hasattr(samples, "tolist") else samples
-            tracks[str(bone_name)] = rows
-        if not tracks:
-            raise gr.Error("The selected animation clip contains no bone tracks.")
-        try:
-            selected_format = str(export_format).lower()
-            if selected_format not in {"glb", "fbx"}:
-                raise ValueError("Export format must be GLB or FBX.")
-            output_path = Path(destination).expanduser()
-            if output_path.suffix.lower() != f".{selected_format}":
-                output_path = output_path.with_suffix(f".{selected_format}")
-            controller = core.blender_controller
-            response = controller.client.bake_export_character_animation(
-                target=target,
-                tracks=tracks,
-                filepath=str(output_path),
-                fps=int(export_fps),
-                frame_start=int(frame_start),
-                format=selected_format,
-                action_name=str(clip.name or "RED_AI_Retargeted"),
-                connect_timeout=controller.connect_timeout,
-            )
-            result = response.get("result") or response
-            exported = result.get("filepath") or destination
-            card = _render_result_card(
-                "Character Animation Export",
-                [
-                    ("Clip", clip.name),
-                    ("Bones", len(tracks)),
-                    ("FPS", int(export_fps)),
-                    ("Format", str(export_format).upper()),
-                ],
-                note=f"Blender exported the retargeted animation to {exported}",
-            )
-            return card, json.dumps(response, indent=2)
-        except Exception as exc:
-            raise gr.Error(f"{type(exc).__name__}: {exc}")
-
-
-    def _apply_material(mesh_file, preset: str, prompt: str, res_px: int, ref_image, project_img_colors: bool):
-        target = _resolve_file(mesh_file) or core.understanding.context.active_mesh_path
-        if not target:
-            raise gr.Error("Generate or select a 3D model first.")
-        img_target = _resolve_file(ref_image) or core.understanding.context.active_image_path
-        try:
-            res = core.texture.apply_material(
-                mesh_path=target,
-                preset=preset,
-                prompt=prompt,
-                image_path=img_target,
-                resolution=int(res_px),
-                project_image_colors=bool(project_img_colors),
-            )
-            albedo_preview = (res.get("texture_maps") or {}).get("albedo")
-            card = _render_result_card(
-                "Material Applied",
-                [
-                    ("Engine", res.get("engine")),
-                    ("Preset", res.get("preset")),
-                    ("Resolution", f"{res.get('texture_resolution', res_px)} px"),
-                    ("Size", f"{round(res.get('size_bytes', 0) / 1024.0, 1)} KB"),
-                ],
-            )
-            record = _register_generated_asset(
-                res["glb_path"], "material_textured", prompt or preset,
-                metadata={"material_result": res},
-            )
-            return res["glb_path"], albedo_preview, _make_asset_download_bundle(res["glb_path"]), card, json.dumps({**res, "library_asset_id": record["asset_id"]}, indent=2)
         except Exception as exc:
             raise gr.Error(f"{type(exc).__name__}: {exc}")
 
@@ -1101,35 +792,19 @@ def build_gradio_interface():
             with gr.Tab("Text-to-3D", id="text_to_3d"):
                 with gr.Row():
                     with gr.Column(scale=1):
-                        t_prompt = gr.Textbox(label="Prompt", placeholder="Describe one model or character")
+                        t_prompt = gr.Textbox(label="Prompt", placeholder="Describe the 3D model you want to create")
                         t_style = gr.Textbox(label="Style", value="realistic")
                         with gr.Row():
                             t_steps = gr.Slider(10, 50, value=int(core.config.get("generation.default_steps", 20)), step=5, label="3D Steps")
                             t_seed = gr.Number(value=1234, label="Seed")
                         t_octree = gr.Radio([192, 256, 320, 384], value=int(core.config.get("generation.default_octree_resolution", 192)), label="Geometry Resolution")
-                        with gr.Accordion("Options — Processing, Blender, Materials & Animation", open=False):
+                        with gr.Accordion("Options — Processing & Materials", open=False):
                             t_enhance = gr.Checkbox(value=True, label="Enhance prompt")
                             t_proj = gr.Checkbox(value=False, label="Project concept colors (extra processing)")
                             t_fallback = gr.Checkbox(value=True, label="Allow CPU parametric fallback")
                             t_pbr = gr.Checkbox(value=True, label="Generate PBR maps + apply in Blender when local bridge is connected")
                             t_mat_preset = gr.Dropdown(choices=list(MATERIAL_PRESETS.keys()), value="military_armor", label="Material preset")
                             t_tex_res = gr.Radio([512, 1024, 2048], value=1024, label="Texture resolution")
-                            t_rig = gr.Checkbox(value=False, label="Prepare character rig for Blender")
-                            t_anim = gr.Checkbox(value=False, label="Prepare animation for Blender")
-                            t_motion = gr.Dropdown(choices=ANIMATION_CHOICES, value="walk", label="Animation")
-                            t_motion_speed = gr.Slider(0.25, 3.0, value=1.0, step=0.25, label="Animation speed")
-                            t_anim_preview = gr.HTML(_animation_preview_card("walk"))
-                            t_motion.change(lambda name: _animation_preview_card(name), inputs=[t_motion], outputs=[t_anim_preview], queue=False)
-                            gr.Markdown("**Character and motion tools**")
-                            with gr.Row():
-                                t_humanoit_btn = gr.Button("Open Humanoit Character Studio")
-                                t_kimodo_btn = gr.Button("Open Kimodo.cpp Motion Studio")
-                                t_char_refresh = gr.Button("Refresh Status")
-                            t_char_status = gr.HTML()
-                            t_char_report = gr.Code(label="Character Tool Status", language="json")
-                            t_humanoit_btn.click(_launch_humanoit_editor, outputs=[t_char_status, t_char_report])
-                            t_kimodo_btn.click(_launch_kimodo_motion_demo, outputs=[t_char_status, t_char_report])
-                            t_char_refresh.click(_refresh_character_integrations, outputs=[t_char_status, t_char_report])
                         t_btn = gr.Button("Generate 3D", variant="primary")
                         t_ref_img = gr.Image(label="Generated Concept Image", interactive=False, height=160)
                         t_card = gr.HTML()
@@ -1139,7 +814,7 @@ def build_gradio_interface():
                 with gr.Accordion("Generation Report", open=False):
                     t_status = gr.Code(label="Result JSON", language="json")
                 t_gen_event = t_btn.click(_run_text3d, [t_prompt, t_style, t_steps, t_octree, t_seed, t_fallback, t_proj, t_enhance,
-                    t_pbr, t_mat_preset, t_tex_res, t_rig, t_anim, t_motion, t_motion_speed],
+                    t_pbr, t_mat_preset, t_tex_res],
                     [t_model, t_ref_img, t_dl, t_card, t_status, hero_banner], concurrency_limit=1, concurrency_id="gpu")
 
             with gr.Tab("Image-to-3D", id="image_to_3d"):
@@ -1152,28 +827,12 @@ def build_gradio_interface():
                         with gr.Row():
                             i_oct = gr.Radio([192, 256, 320, 384], value=int(core.config.get("generation.default_octree_resolution", 192)), label="Geometry Resolution")
                             i_seed = gr.Number(value=1234, label="Seed")
-                        with gr.Accordion("Options — Processing, Blender, Materials & Animation", open=False):
+                        with gr.Accordion("Options — Processing & Materials", open=False):
                             i_rembg = gr.Checkbox(value=True, label="Remove Background")
                             i_proj_color = gr.Checkbox(value=False, label="Project Input Colors (extra processing)")
                             i_pbr = gr.Checkbox(value=True, label="Generate PBR material maps")
                             i_mat_preset = gr.Dropdown(choices=list(MATERIAL_PRESETS.keys()), value="military_armor", label="Material preset")
                             i_tex_res = gr.Radio([512, 1024, 2048], value=1024, label="Texture resolution")
-                            i_rig = gr.Checkbox(value=False, label="Prepare character rig for Blender")
-                            i_anim = gr.Checkbox(value=False, label="Prepare animation for Blender")
-                            i_motion = gr.Dropdown(choices=ANIMATION_CHOICES, value="walk", label="Animation")
-                            i_motion_speed = gr.Slider(0.25, 3.0, value=1.0, step=0.25, label="Animation speed")
-                            i_anim_preview = gr.HTML(_animation_preview_card("walk"))
-                            i_motion.change(lambda name: _animation_preview_card(name), inputs=[i_motion], outputs=[i_anim_preview], queue=False)
-                            gr.Markdown("**Character and motion tools**")
-                            with gr.Row():
-                                i_humanoit_btn = gr.Button("Open Humanoit Character Studio")
-                                i_kimodo_btn = gr.Button("Open Kimodo.cpp Motion Studio")
-                                i_char_refresh = gr.Button("Refresh Status")
-                            i_char_status = gr.HTML()
-                            i_char_report = gr.Code(label="Character Tool Status", language="json")
-                            i_humanoit_btn.click(_launch_humanoit_editor, outputs=[i_char_status, i_char_report])
-                            i_kimodo_btn.click(_launch_kimodo_motion_demo, outputs=[i_char_status, i_char_report])
-                            i_char_refresh.click(_refresh_character_integrations, outputs=[i_char_status, i_char_report])
                         i_btn = gr.Button("Generate 3D", variant="primary")
                         i_card = gr.HTML()
                         i_dl = _file_box("Download Model + Textures Bundle", height=90, interactive=False)
@@ -1182,7 +841,7 @@ def build_gradio_interface():
                 with gr.Accordion("Generation Report", open=False):
                     i_status = gr.Code(label="Result JSON", language="json")
                 i_gen_event = i_btn.click(_run_image3d, [i_img, i_steps, i_cfg, i_oct, i_seed, i_rembg, i_proj_color,
-                    i_pbr, i_mat_preset, i_tex_res, i_rig, i_anim, i_motion, i_motion_speed],
+                    i_pbr, i_mat_preset, i_tex_res],
                     [i_model, i_dl, i_card, i_status, hero_banner], concurrency_limit=1, concurrency_id="gpu")
 
             with gr.Tab("3D Preview", id="preview"):
@@ -1360,155 +1019,6 @@ def build_gradio_interface():
                 with gr.Accordion("Optimization Report", open=False):
                     o_report = gr.Code(label="Optimization JSON", language="json")
                 o_run.click(_run_optimization, [o_mesh, o_faces], [o_file, o_card, o_report])
-
-            with gr.Tab("Animation & Rigging", id="animation", visible=False):
-                gr.Markdown("Generate a CPU rig template, normalized skinning weights, procedural animation clips, and a Blender execution plan. The source mesh is not modified until the Blender plan is explicitly executed.")
-                try:
-                    animation_catalog = {
-                        "rig_presets": core.rigging.list_presets(),
-                        "animation_presets": core.procedural_animation.library.list_animations(),
-                    }
-                except Exception as exc:
-                    animation_catalog = {"status": f"Catalog unavailable: {exc}"}
-                gr.JSON(value=animation_catalog, label="Rig and Animation Catalog")
-                a_mesh = _file_box("Mesh for Rigging / Animation")
-                with gr.Row():
-                    a_preset = gr.Dropdown(["biped_simple", "quadruped", "turret_rig", "mech_limb", "single_bone"], value="biped_simple", label="Rig preset")
-                    a_method = gr.Dropdown(["heat_diffusion", "distance", "voxel"], value="heat_diffusion", label="Skinning method")
-                    a_influences = gr.Slider(1, 8, value=4, step=1, label="Maximum bone influences")
-                a_rig_run = gr.Button("Generate Rig & Skinning Data", variant="primary")
-                a_rig_file = _file_box("Rig Bundle Manifest", interactive=False)
-                a_rig_card = gr.HTML()
-                with gr.Accordion("Rigging Report", open=False):
-                    a_rig_report = gr.Code(label="Rigging JSON", language="json")
-                a_rig_run.click(
-                    _run_auto_rig,
-                    [a_mesh, a_preset, a_method, a_influences],
-                    [a_rig_file, a_rig_card, a_rig_report],
-                )
-                gr.Markdown("**Procedural animation**")
-                with gr.Row():
-                    a_motion = gr.Dropdown(["walk", "run", "sprint", "sneak", "limp"], value="walk", label="Motion")
-                    a_speed = gr.Slider(0.25, 4.0, value=1.0, step=0.25, label="Motion speed")
-                    a_anim_run = gr.Button("Generate Animation Clip", variant="primary")
-                a_clip_file = _file_box("Animation Clip Manifest", interactive=False)
-                a_plan_file = _file_box("Blender Execution Plan", interactive=False)
-                a_anim_card = gr.HTML()
-                with gr.Accordion("Animation Report", open=False):
-                    a_anim_report = gr.Code(label="Animation JSON", language="json")
-                a_anim_run.click(
-                    _run_animation_generation,
-                    [a_mesh, a_preset, a_motion, a_speed, a_method, a_influences],
-                    [a_clip_file, a_plan_file, a_anim_card, a_anim_report],
-                )
-                gr.Markdown("**Natural-language Blender plan (optional)**")
-                a_prompt = gr.Textbox(label="Animation or rigging instruction", lines=2, value="Create a biped armature, apply automatic weights, add a walk cycle, and prepare animation for export.")
-                a_live = gr.Checkbox(value=False, label="Execute through connected Blender bridge")
-                a_confirm = gr.Checkbox(value=False, label="Confirm destructive operations (only required for destructive scene edits)")
-                a_run = gr.Button("Build Blender Plan", variant="secondary")
-                a_card = gr.HTML()
-                a_bundle = _file_box("Blender Instruction Bundle", interactive=False)
-                a_report = gr.Code(label="Blender Plan JSON", language="json")
-                a_run.click(_blender_run, [a_prompt, a_live, a_confirm], [a_card, a_bundle, a_report])
-
-            with gr.Tab("Character & Motion Studio", id="character_motion", visible=False):
-                gr.Markdown(
-                    "Humanoit is the character-authoring editor. kimodo.cpp generates skeleton motion from text. "
-                    "Import a Humanoit rigged GLB and a Kimodo animation GLB to register and retarget motion in RED AI. "
-                    "No character or animation is generated automatically."
-                )
-                with gr.Row():
-                    with gr.Column(scale=1):
-                        gr.Markdown("### Humanoit — Character Studio")
-                        h_repo = gr.Textbox(
-                            value=str(core.config.get("humanoit.repository_path", "") or ""),
-                            label="Existing Humanoit checkout path",
-                            placeholder="Path to cloned azakhary/humanoit repository",
-                        )
-                        h_url = gr.Textbox(
-                            value=str(core.config.get("humanoit.editor_url", "http://127.0.0.1:5848/editor")),
-                            label="Editor URL",
-                        )
-                        h_launch = gr.Button("Launch Humanoit", variant="primary")
-                        h_glb = _file_box("Import Humanoit Rigged Character GLB")
-                        h_project = gr.Textbox(label="RED AI project (optional)", placeholder="Deep Reckment Characters")
-                        h_import = gr.Button("Import Character into Model Library")
-                        h_card = gr.HTML()
-                        h_report = gr.Code(label="Humanoit Report", language="json")
-                    with gr.Column(scale=1):
-                        gr.Markdown("### kimodo.cpp — AI Motion")
-                        k_repo = gr.Textbox(
-                            value=str(core.config.get("integrations.kimodo_cpp.repository_path", "") or ""),
-                            label="Existing kimodo.cpp checkout path",
-                            placeholder="Path to cloned localai-org/kimodo.cpp repository",
-                        )
-                        k_models = gr.Textbox(
-                            value=str(core.config.get("integrations.kimodo_cpp.models_path", "") or ""),
-                            label="GGUF model directory",
-                        )
-                        k_port = gr.Number(value=int(core.config.get("integrations.kimodo_cpp.port", 8094)), precision=0, label="Demo port")
-                        k_launch = gr.Button("Launch kimodo.cpp Demo", variant="primary")
-                        k_motion = _file_box("Kimodo Skeleton Animation GLB")
-                        k_character = _file_box("Humanoit Rigged Character GLB for Retargeting")
-                        k_fps = gr.Radio([24, 30, 60], value=30, label="Retarget FPS")
-                        k_retarget = gr.Button("Import & Retarget Motion", variant="primary")
-                        k_card = gr.HTML()
-                        k_report = gr.Code(label="Kimodo / Retarget Report", language="json")
-                        retargeted_clip_state = gr.State(value=None)
-                with gr.Accordion("Blender — Bake & Export Retargeted Character", open=True):
-                    gr.Markdown(
-                        "After retargeting, bake the registered RED AI bone tracks onto the matching armature already open in Blender. "
-                        "The output path must be writable from the Blender runtime (on Kaggle, use a path under /kaggle/working)."
-                    )
-                    with gr.Row():
-                        bake_armature = gr.Textbox(label="Exact Blender armature object name", placeholder="Armature")
-                        bake_path = gr.Textbox(label="Output file path", value=str(core.config.path("workspace") / "exports" / "RED_AI_Character_Animation.glb"))
-                    with gr.Row():
-                        bake_format = gr.Radio(["glb", "fbx"], value="glb", label="Export format")
-                        bake_fps = gr.Radio([24, 30, 60], value=30, label="Export FPS")
-                        bake_frame_start = gr.Number(value=1, precision=0, label="Start frame")
-                    bake_button = gr.Button("Bake & Export Character Animation", variant="primary")
-                    bake_card = gr.HTML()
-                    bake_report = gr.Code(label="Blender Bake / Export Report", language="json")
-                with gr.Row():
-                    tool_refresh = gr.Button("Refresh Tool Status")
-                    tool_save = gr.Button("Save Tool Paths", variant="secondary")
-                    tool_status_card = gr.HTML()
-                with gr.Accordion("Tool Status & Setup Details", open=False):
-                    tool_status_json = gr.Code(
-                        label="Integration Status",
-                        language="json",
-                        value=json.dumps(
-                            {"humanoit": inspect_humanoit(core.config), "kimodo_cpp": inspect_kimodo_cpp(core.config)},
-                            indent=2,
-                        ),
-                    )
-                gr.Markdown(
-                    "Local service links: [Humanoit](http://127.0.0.1:5848/) · "
-                    "[kimodo.cpp](http://127.0.0.1:8094/). On Kaggle, these are loopback addresses on the remote runtime; "
-                    "a separately exposed/forwarded port is needed to reach them from your browser. "
-                    "The launchers do not create public tunnels."
-                )
-                h_launch.click(_launch_humanoit_editor, outputs=[h_card, h_report], queue=False)
-                h_import.click(_import_humanoit_character, [h_glb, h_project], [h_card, h_report])
-                k_launch.click(_launch_kimodo_motion_demo, outputs=[k_card, k_report], queue=False)
-                k_retarget.click(
-                    _retarget_kimodo_animation,
-                    [k_motion, k_character, k_fps],
-                    [k_card, k_report, retargeted_clip_state],
-                )
-                bake_button.click(
-                    _bake_export_retargeted_character,
-                    [retargeted_clip_state, bake_armature, bake_path, bake_format, bake_fps, bake_frame_start],
-                    [bake_card, bake_report],
-                )
-                tool_refresh.click(_refresh_character_integrations, outputs=[tool_status_card, tool_status_json], queue=False)
-                tool_save.click(
-                    _save_character_tool_paths,
-                    [h_repo, h_url, k_repo, k_models, k_port],
-                    [tool_status_card, tool_status_json, h_report],
-                    queue=False,
-                )
 
             with gr.Tab("GPU Monitor"):
                 with gr.Row():
