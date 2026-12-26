@@ -372,15 +372,19 @@ class MaterialTextureEngine:
         )
         if not applied.get("executed_live"):
             return None
+        blender_export_path = self.core.config.path("exports_dir") / "Blender" / output_glb.name
+        blender_export_path.parent.mkdir(parents=True, exist_ok=True)
         exported = controller.execute_batch(
             [{
                 "action": "export_asset",
-                "params": {"filepath": str(output_glb.resolve()), "format": "glb"},
+                "params": {"filepath": str(blender_export_path.resolve()), "format": "glb"},
             }],
             save_bundle_if_offline=False,
         )
-        if not exported.get("executed_live") or not output_glb.is_file() or output_glb.stat().st_size <= 0:
+        if not exported.get("executed_live") or not blender_export_path.is_file() or blender_export_path.stat().st_size <= 0:
             return None
+        import shutil
+        shutil.copy2(blender_export_path, output_glb)
         return {
             "engine": "Blender_5_1_PBR",
             "mesh_path": str(output_glb),
