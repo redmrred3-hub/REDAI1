@@ -334,7 +334,10 @@ class MaterialTextureEngine:
 
         controller = self._get_blender_controller()
         if controller.client.ping(connect_timeout=1.0) is None:
-            return None
+            if controller.core.config.environment == "kaggle" and controller.detect_blender()["detected"]:
+                controller.launch_blender(headless=True, wait_sec=30.0)
+            else:
+                return None
         allowed_map_names = {"albedo", "roughness", "metallic", "normal", "ao"}
         map_payloads = {}
         total_map_bytes = 0
