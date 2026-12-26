@@ -1640,7 +1640,7 @@ def start_bridge_server(host: str = "127.0.0.1", port: int = 9876, token: Option
     def _handle_client(conn: socket.socket):
         with conn:
             data = b""
-            conn.settimeout(15.0)
+            conn.settimeout(120.0)
             while not data.endswith(b"\n"):
                 chunk = conn.recv(65536)
                 if not chunk:
