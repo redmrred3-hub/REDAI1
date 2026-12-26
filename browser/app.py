@@ -247,12 +247,6 @@ def _make_asset_download_bundle(asset_path: str | Path) -> str:
 
 def build_gradio_interface():
     core = get_core()
-    try:
-        ANIMATION_CHOICES = [item["name"] for item in core.procedural_animation.library.list_animations()]
-        ANIMATION_CHOICES.extend(name for name in ("sprint", "sneak", "limp") if name not in ANIMATION_CHOICES)
-    except Exception:
-        ANIMATION_CHOICES = ["walk", "run", "idle", "idle_breathing", "jump", "crouch", "wave", "point"]
-
     def _file_box(label: str, height: Optional[int] = None, interactive: bool = True):
         kw: Dict[str, Any] = {"label": label, "interactive": interactive}
         if height is not None and "height" in inspect.signature(gr.File.__init__).parameters:
