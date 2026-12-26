@@ -547,7 +547,8 @@ def build_gradio_interface():
         except Exception as exc:
             raise gr.Error(f"{type(exc).__name__}: {exc}")
 
-    def _run_terrain(prompt: str, resolution: int, seed: int, world_size: int):        try:
+    def _run_terrain(prompt: str, resolution: int, seed: int, world_size: int):
+        try:
             res = core.generate_terrain(
                 prompt=prompt,
                 config={
