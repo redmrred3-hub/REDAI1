@@ -225,6 +225,106 @@ class MaterialTextureEngine:
 
     # ── High-level texture workflow methods ──
 
+    def _load_dataset_material_maps(
+        self, preset_name: str, output_dir: Path, resolution: int
+    ) -> Dict[str, Any]:
+        """Reuse an attached Quixel-style PBR material dataset; never launch Mixer."""
+        import os
+        import re
+        from PIL import Image
+
+        roots = []
+        configured = str(self.core.config.get("datasets.materials_root", "") or "").strip()
+        env_root = os.environ.get("RED_AI_MATERIALS_DATASET", "").strip()
+        for raw in (configured, env_root):
+            if raw:
+                roots.append(Path(raw).expanduser())
+        roots.extend([
+            Path("/kaggle/input"),
+            self.core.config.path("repo_root") / "assets" / "materials",
+            self.core.config.path("repo_root") / "datasets" / "materials",
+        ])
+        aliases = {
+            "military_armor": ("armor", "painted_metal", "painted-metal"),
+            "weathered_concrete": ("concrete", "cement", "stone"),
+            "oak_wood": ("oak", "wood", "timber"),
+            "polished_oak": ("polished_oak", "varnished_wood", "wood"),
+            "dark_walnut": ("walnut", "dark_wood", "wood"),
+            "brushed_steel": ("steel", "brushed_metal", "metal"),
+            "dark_industrial": ("industrial", "dark_metal", "metal"),
+            "titanium_scifi": ("titanium", "alloy", "metal"),
+            "gold_brass": ("gold", "brass", "metal"),
+            "carbon_fiber": ("carbon_fiber", "carbon", "composite"),
+            "rusted_iron": ("rust", "rusted_metal", "iron"),
+            "matte_plastic": ("plastic", "polymer"),
+            "cyber_neon_metal": ("neon_metal", "cyber_metal", "metal"),
+        }
+        wanted = {re.sub(r"[^a-z0-9]+", "", value.lower()) for value in (preset_name, *aliases.get(preset_name, ()))}
+        map_tokens = {
+            "albedo": ("albedo", "basecolor", "base_color", "diffuse", "color"),
+            "roughness": ("roughness",),
+            "metallic": ("metallic", "metalness", "metal"),
+            "normal": ("normal",),
+            "ao": ("ambientocclusion", "ambient_occlusion", "occlusion", "_ao", "ao"),
+            "height": ("displacement", "height", "bump"),
+        }
+        candidates = []
+        for root in roots:
+            try:
+                if not root.is_dir():
+                    continue
+                for child in root.iterdir():
+                    if not child.is_dir():
+                        continue
+                    normalized = re.sub(r"[^a-z0-9]+", "", child.name.lower())
+                    if any(token in normalized or normalized in token for token in wanted if token):
+                        candidates.append(child)
+                    # Kaggle datasets often wrap material folders one level down.
+                    try:
+                        for nested in child.iterdir():
+                            if nested.is_dir():
+                                nested_name = re.sub(r"[^a-z0-9]+", "", nested.name.lower())
+                                if any(token in nested_name or nested_name in token for token in wanted if token):
+                                    candidates.append(nested)
+                    except OSError:
+                        continue
+            except OSError:
+                continue
+        for pack in candidates:
+            found = {}
+            try:
+                files = [p for p in pack.rglob("*") if p.is_file() and p.suffix.lower() in {".png", ".jpg", ".jpeg", ".tif", ".tiff", ".webp"}]
+            except OSError:
+                continue
+            for map_name, tokens in map_tokens.items():
+                matches = [p for p in files if any(token in re.sub(r"[^a-z0-9]+", "", p.stem.lower()) for token in tokens)]
+                if matches:
+                    found[map_name] = sorted(matches, key=lambda p: (len(p.stem), p.name.lower()))[0]
+            if "albedo" not in found:
+                continue
+            output_dir.mkdir(parents=True, exist_ok=True)
+            copied = {}
+            for map_name, source in found.items():
+                target = output_dir / f"{preset_name}_{map_name}.png"
+                with Image.open(source) as image:
+                    mode = "RGB" if map_name in {"albedo", "normal"} else "L"
+                    image = image.convert(mode)
+                    image = image.resize((int(resolution), int(resolution)), Image.Resampling.LANCZOS)
+                    image.save(target, format="PNG")
+                copied[map_name] = str(target)
+            # Build glTF's ORM channel pack from dataset maps plus generated fallbacks.
+            if all(name in copied for name in ("ao", "roughness", "metallic")):
+                import numpy as np
+                channels = []
+                for name in ("ao", "roughness", "metallic"):
+                    with Image.open(copied[name]) as image:
+                        channels.append(np.asarray(image.convert("L"), dtype=np.uint8))
+                orm_path = output_dir / f"{preset_name}_orm.png"
+                Image.fromarray(np.stack(channels, axis=-1), mode="RGB").save(orm_path)
+                copied["orm"] = str(orm_path)
+            return {"maps": copied, "material_source": str(pack), "material_source_type": "attached_pbr_dataset"}
+        return {"maps": {}, "material_source": None, "material_source_type": "procedural_fallback"}
+
     def _apply_pbr_maps_in_blender(
         self, source_mesh: Path, output_glb: Path, maps: Dict[str, Any], material_name: str
     ) -> Optional[Dict[str, Any]]:
@@ -354,13 +454,17 @@ class MaterialTextureEngine:
                     )
                 except Exception as exc:
                     log.info("Optional mesh AO/curvature guide bake skipped: %s", exc)
+            texture_resolution = max(128, min(2048, int(resolution or self.core.config.get("texture.default_texture_resolution", 512))))
             generated = generate_pbr_texture_maps(
                 preset_name=preset_name,
                 output_dir=texture_dir,
-                resolution=int(resolution or self.core.config.get("texture.default_texture_resolution", 512)),
+                resolution=texture_resolution,
                 prompt=prompt,
                 baked_guides=baked_guides,
             )
+            dataset_maps = self._load_dataset_material_maps(preset_name, texture_dir, texture_resolution)
+            if dataset_maps["maps"]:
+                generated["maps"].update(dataset_maps["maps"])
             if project_image_colors and image_path and Path(image_path).is_file():
                 final_path = project_image_to_glb(
                     mesh=mesh,
@@ -393,6 +497,8 @@ class MaterialTextureEngine:
                         "preset": preset_name,
                         "color_mode": "blender_pbr",
                         "texture_resolution": generated["resolution"],
+                        "material_source": dataset_maps["material_source"],
+                        "material_source_type": dataset_maps["material_source_type"],
                     })
                     return blender_result
                 final_path = pack_pbr_glb(
@@ -413,6 +519,8 @@ class MaterialTextureEngine:
                 "color_mode": color_mode,
                 "texture_maps": generated["maps"],
                 "texture_resolution": generated["resolution"],
+                "material_source": dataset_maps["material_source"],
+                "material_source_type": dataset_maps["material_source_type"],
                 "mesh_path": str(final_path),
                 "glb_path": str(final_path),
                 "size_bytes": final_path.stat().st_size,
