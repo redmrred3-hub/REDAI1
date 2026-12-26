@@ -39,7 +39,15 @@ In a Kaggle cell, start Tailscale userspace networking:
 !tailscale --socket=/tmp/redai-tailscale.sock up --authkey="$TAILSCALE_AUTHKEY" --hostname=redai-kaggle --accept-routes
 ```
 
-If the Kaggle environment does not expose the secret as an environment variable automatically, retrieve it from Kaggle Secrets using the notebook's supported secret interface and set `TAILSCALE_AUTHKEY` in the current kernel environment. Never print the key.
+In a Kaggle notebook, retrieve it without printing it:
+
+```python
+from kaggle_secrets import UserSecretsClient
+import os
+os.environ["TAILSCALE_AUTHKEY"] = UserSecretsClient().get_secret("TAILSCALE_AUTHKEY")
+```
+
+Never print the key.
 
 ## 3. Configure RED AI in the Kaggle kernel
 
