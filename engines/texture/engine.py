@@ -337,7 +337,12 @@ class MaterialTextureEngine:
             return None
         if controller.client.ping(connect_timeout=0.5) is None:
             return None
-        clean_maps = {str(k): str(Path(v).resolve()) for k, v in maps.items() if v}
+        allowed_map_names = {"albedo", "roughness", "metallic", "normal", "ao"}
+        clean_maps = {
+            str(k): str(Path(v).resolve())
+            for k, v in maps.items()
+            if k in allowed_map_names and v
+        }
         if not clean_maps or not Path(source_mesh).is_file():
             return None
         imported = controller.execute_batch(
@@ -465,6 +470,17 @@ class MaterialTextureEngine:
             dataset_maps = self._load_dataset_material_maps(preset_name, texture_dir, texture_resolution)
             if dataset_maps["maps"]:
                 generated["maps"].update(dataset_maps["maps"])
+                # Rebuild the glTF ORM packing from the selected dataset maps
+                # and generated fallback channels for any missing map type.
+                import numpy as np
+                from PIL import Image
+                orm_channels = []
+                for map_name in ("ao", "roughness", "metallic"):
+                    with Image.open(generated["maps"][map_name]) as image:
+                        orm_channels.append(np.asarray(image.convert("L"), dtype=np.uint8))
+                orm_path = texture_dir / f"{preset_name}_orm.png"
+                Image.fromarray(np.stack(orm_channels, axis=-1), mode="RGB").save(orm_path)
+                generated["maps"]["orm"] = str(orm_path)
             if project_image_colors and image_path and Path(image_path).is_file():
                 final_path = project_image_to_glb(
                     mesh=mesh,
