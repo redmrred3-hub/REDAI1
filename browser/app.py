@@ -246,6 +246,7 @@ def build_gradio_interface():
     core = get_core()
     try:
         ANIMATION_CHOICES = [item["name"] for item in core.procedural_animation.library.list_animations()]
+        ANIMATION_CHOICES.extend(name for name in ("sprint", "sneak", "limp") if name not in ANIMATION_CHOICES)
     except Exception:
         ANIMATION_CHOICES = ["walk", "run", "idle", "idle_breathing", "jump", "crouch", "wave", "point"]
 
@@ -378,7 +379,7 @@ def build_gradio_interface():
         return record
 
     def _postprocess_generated_mesh(mesh_path, prompt, apply_pbr, material_preset, texture_res,
-                                    make_rig, make_animation, motion_type):
+                                    make_rig, make_animation, motion_type, motion_speed=1.0):
         """Prepare PBR maps and Blender rig/animation plans as optional post-generation stages."""
         final_mesh = str(mesh_path)
         report = {"material": None, "rigging": None, "animation": None, "warnings": []}
@@ -403,7 +404,7 @@ def build_gradio_interface():
                 if make_animation:
                     animation = core.generate_animation(
                         mesh_path=final_mesh, preset_name="biped_simple",
-                        motion_type=str(motion_type or "idle"), speed=1.0,
+                        motion_type=str(motion_type or "walk"), speed=float(motion_speed),
                     )
                     report["animation"] = animation
                     report["rigging"] = {"status": "included_in_animation_rig", "blender_plan": animation.get("blender_plan")}
@@ -417,7 +418,7 @@ def build_gradio_interface():
     def _run_text3d(prompt: str, style: str, steps: int, octree: int, seed: int,
                     allow_fallback: bool, project_colors: bool, enhance_p: bool,
                     apply_pbr: bool, material_preset: str, texture_res: int,
-                    make_rig: bool, make_animation: bool, motion_type: str):
+                    make_rig: bool, make_animation: bool, motion_type: str, motion_speed: float):
         try:
             res = core.text_to_3d.generate(
                 prompt=prompt,
@@ -432,7 +433,7 @@ def build_gradio_interface():
             generated = res["glb_path"]
             final_mesh, post = _postprocess_generated_mesh(
                 generated, prompt, apply_pbr, material_preset, texture_res,
-                make_rig, make_animation, motion_type,
+                make_rig, make_animation, motion_type, motion_speed,
             )
             record = _register_generated_asset(final_mesh, "text_to_3d", prompt, metadata={"pipeline": "text_to_3d", "postprocess": {key: (value.get("status") if isinstance(value, dict) else None) for key, value in post.items() if key != "warnings"}, "warnings": post.get("warnings", [])})
             res["postprocess"] = post
@@ -457,7 +458,7 @@ def build_gradio_interface():
 
     def _run_image3d(image, steps: int, guidance: float, octree: int, seed: int, rembg: bool,
                      project_colors: bool, apply_pbr: bool, material_preset: str, texture_res: int,
-                     make_rig: bool, make_animation: bool, motion_type: str):
+                     make_rig: bool, make_animation: bool, motion_type: str, motion_speed: float):
         if image is None:
             raise gr.Error("Upload a reference image first.")
         try:
@@ -474,7 +475,7 @@ def build_gradio_interface():
             generated = res["glb_path"]
             final_mesh, post = _postprocess_generated_mesh(
                 generated, "Image-to-3D generated asset", apply_pbr, material_preset,
-                texture_res, make_rig, make_animation, motion_type,
+                texture_res, make_rig, make_animation, motion_type, motion_speed,
             )
             record = _register_generated_asset(
                 final_mesh, "image_to_3d", "Image-to-3D generated asset",
@@ -1090,6 +1091,7 @@ def build_gradio_interface():
                             t_rig = gr.Checkbox(value=False, label="Prepare character rig for Blender")
                             t_anim = gr.Checkbox(value=False, label="Prepare animation for Blender")
                             t_motion = gr.Dropdown(choices=ANIMATION_CHOICES, value="walk", label="Animation")
+                            t_motion_speed = gr.Slider(0.25, 3.0, value=1.0, step=0.25, label="Animation speed")
                             t_anim_preview = gr.HTML(_animation_preview_card("walk"))
                             t_motion.change(lambda name: _animation_preview_card(name), inputs=[t_motion], outputs=[t_anim_preview], queue=False)
                             gr.Markdown("**Character and motion tools**")
@@ -1111,7 +1113,7 @@ def build_gradio_interface():
                 with gr.Accordion("Generation Report", open=False):
                     t_status = gr.Code(label="Result JSON", language="json")
                 t_btn.click(_run_text3d, [t_prompt, t_style, t_steps, t_octree, t_seed, t_fallback, t_proj, t_enhance,
-                    t_pbr, t_mat_preset, t_tex_res, t_rig, t_anim, t_motion],
+                    t_pbr, t_mat_preset, t_tex_res, t_rig, t_anim, t_motion, t_motion_speed],
                     [t_model, t_ref_img, t_dl, t_card, t_status, hero_banner], concurrency_limit=1, concurrency_id="gpu")
 
             with gr.Tab("Image-to-3D", id="image_to_3d"):
@@ -1133,6 +1135,7 @@ def build_gradio_interface():
                             i_rig = gr.Checkbox(value=False, label="Prepare character rig for Blender")
                             i_anim = gr.Checkbox(value=False, label="Prepare animation for Blender")
                             i_motion = gr.Dropdown(choices=ANIMATION_CHOICES, value="walk", label="Animation")
+                            i_motion_speed = gr.Slider(0.25, 3.0, value=1.0, step=0.25, label="Animation speed")
                             i_anim_preview = gr.HTML(_animation_preview_card("walk"))
                             i_motion.change(lambda name: _animation_preview_card(name), inputs=[i_motion], outputs=[i_anim_preview], queue=False)
                             gr.Markdown("**Character and motion tools**")
@@ -1153,7 +1156,7 @@ def build_gradio_interface():
                 with gr.Accordion("Generation Report", open=False):
                     i_status = gr.Code(label="Result JSON", language="json")
                 i_btn.click(_run_image3d, [i_img, i_steps, i_cfg, i_oct, i_seed, i_rembg, i_proj_color,
-                    i_pbr, i_mat_preset, i_tex_res, i_rig, i_anim, i_motion],
+                    i_pbr, i_mat_preset, i_tex_res, i_rig, i_anim, i_motion, i_motion_speed],
                     [i_model, i_dl, i_card, i_status, hero_banner], concurrency_limit=1, concurrency_id="gpu")
 
             with gr.Tab("3D Preview", id="preview"):
