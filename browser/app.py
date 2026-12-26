@@ -247,8 +247,7 @@ def _make_asset_download_bundle(asset_path: str | Path) -> str:
 
 def build_gradio_interface():
     core = get_core()
-    def _file_box(label: str, height: Optional[int] = None, interactive: bool = True):
-        kw: Dict[str, Any] = {"label": label, "interactive": interactive}
+    def _file_box(label: str, height: Optional[int] = None, interactive: bool = True):        kw: Dict[str, Any] = {"label": label, "interactive": interactive}
         if height is not None and "height" in inspect.signature(gr.File.__init__).parameters:
             kw["height"] = height
         return gr.File(**kw)
@@ -456,6 +455,56 @@ def build_gradio_interface():
         except Exception as exc:
             raise gr.Error(f"{type(exc).__name__}: {exc}")
 
+    def _apply_material(mesh_file, preset: str, prompt: str, resolution: int, image_file, project_image: bool):
+        """Apply a PBR preset or project an uploaded reference image onto a mesh."""
+        target = _resolve_file(mesh_file) or core.understanding.context.active_mesh_path
+        if not target:
+            raise gr.Error("Upload a mesh or generate/select an active 3D model first.")
+        image_path = _resolve_file(image_file)
+        if project_image and not image_path:
+            raise gr.Error("Upload a reference image, or turn off image projection to use the PBR preset.")
+        try:
+            result = core.texture.apply_material(
+                mesh_path=target,
+                prompt=(prompt or "").strip(),
+                preset=preset or None,
+                image_path=image_path,
+                resolution=int(resolution),
+                prefer_hunyuan_paint=False,
+                project_image_colors=bool(project_image and image_path),
+                use_blender_bridge=True,
+                bake_mesh_maps=True,
+            )
+            final_mesh = result.get("glb_path") or result.get("mesh_path")
+            if not final_mesh or not Path(final_mesh).is_file():
+                raise FileNotFoundError("Material processing did not produce a downloadable GLB.")
+            core.understanding.context.active_mesh_path = str(final_mesh)
+            maps = result.get("texture_maps") or {}
+            albedo = maps.get("albedo") if isinstance(maps, dict) else None
+            if albedo and not Path(albedo).is_file():
+                albedo = None
+            card = _render_result_card(
+                "Material Applied",
+                [
+                    ("Engine", result.get("engine", "RED AI PBR")),
+                    ("Preset", result.get("preset") or preset or "Image projection"),
+                    ("Color Mode", result.get("color_mode", "PBR")),
+                    ("Texture Size", result.get("texture_resolution", int(resolution))),
+                    ("Blender Executed", "Yes" if result.get("blender_executed") else "Portable GLB pipeline"),
+                ],
+                note=("Reference image projected onto the mesh." if project_image and image_path else
+                      "PBR material maps generated from the selected preset.")
+            )
+            return (
+                str(final_mesh),
+                str(albedo) if albedo else None,
+                _make_asset_download_bundle(final_mesh),
+                card,
+                json.dumps(result, indent=2, default=str),
+            )
+        except Exception as exc:
+            raise gr.Error(f"{type(exc).__name__}: {exc}")
+
     def _process_mesh(mesh_file, optimize: bool, target_faces: int):
         target = _resolve_file(mesh_file) or core.understanding.context.active_mesh_path
         if not target:
@@ -497,8 +546,7 @@ def build_gradio_interface():
         except Exception as exc:
             raise gr.Error(f"{type(exc).__name__}: {exc}")
 
-    def _run_terrain(prompt: str, resolution: int, seed: int, world_size: int):
-        try:
+    def _run_terrain(prompt: str, resolution: int, seed: int, world_size: int):        try:
             res = core.generate_terrain(
                 prompt=prompt,
                 config={
@@ -747,7 +795,6 @@ def build_gradio_interface():
                         cmd_clear = gr.Button("Clear", size="sm", scale=0)
                     with gr.Accordion("Attach Reference Image (optional)", open=False):
                         cmd_img = gr.Image(label="Reference Image", type="filepath", height=150)
-
                 chatbot_params = inspect.signature(gr.Chatbot.__init__).parameters
                 cb_kwargs: Dict[str, Any] = {
                     "label": "Execution Plan & Assistant Output",
@@ -997,8 +1044,7 @@ def build_gradio_interface():
                     t_world = gr.Number(value=1000, precision=0, label="World width/depth (meters)")
                     t_run = gr.Button("Generate Terrain Package", variant="primary")
                 t_image = gr.Image(label="Generated Heightmap", type="filepath")
-                t_card = gr.HTML()
-                with gr.Accordion("Terrain Export Report", open=False):
+                t_card = gr.HTML()                with gr.Accordion("Terrain Export Report", open=False):
                     t_report = gr.Code(label="Terrain JSON", language="json")
                 t_run.click(_run_terrain, [t_prompt, t_resolution, t_seed, t_world], [t_image, t_card, t_report])
 
