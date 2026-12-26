@@ -57,3 +57,6 @@ output/
 .idea/
 .DS_Store
 Thumbs.db
+
+# Local secret for the private RED AI Blender bridge
+.redai-blender-token
