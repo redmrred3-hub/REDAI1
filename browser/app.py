@@ -244,6 +244,10 @@ def _make_asset_download_bundle(asset_path: str | Path) -> str:
 
 def build_gradio_interface():
     core = get_core()
+    try:
+        ANIMATION_CHOICES = [item["name"] for item in core.procedural_animation.library.list_animations()]
+    except Exception:
+        ANIMATION_CHOICES = ["walk", "run", "idle", "idle_breathing", "jump", "crouch", "wave", "point"]
 
     def _file_box(label: str, height: Optional[int] = None, interactive: bool = True):
         kw: Dict[str, Any] = {"label": label, "interactive": interactive}
@@ -337,6 +341,7 @@ def build_gradio_interface():
         labels = {
             "idle": "Idle stance", "idle_breathing": "Breathing idle",
             "idle_look_around": "Look around", "walk": "Walk cycle", "run": "Run cycle",
+            "sprint": "Sprint cycle", "sneak": "Sneak cycle", "limp": "Limp cycle",
             "jump": "Jump", "crouch": "Crouch", "wave": "Wave", "point": "Point",
             "turn_left": "Turn left", "turn_right": "Turn right",
         }
@@ -429,7 +434,7 @@ def build_gradio_interface():
                 generated, prompt, apply_pbr, material_preset, texture_res,
                 make_rig, make_animation, motion_type,
             )
-            record = _register_generated_asset(final_mesh, "text_to_3d", prompt, metadata={"generation": res, "postprocess": post})
+            record = _register_generated_asset(final_mesh, "text_to_3d", prompt, metadata={"pipeline": "text_to_3d", "postprocess": {key: (value.get("status") if isinstance(value, dict) else None) for key, value in post.items() if key != "warnings"}, "warnings": post.get("warnings", [])})
             res["postprocess"] = post
             res["library_asset_id"] = record["asset_id"]
             res["glb_path"] = final_mesh
@@ -473,7 +478,7 @@ def build_gradio_interface():
             )
             record = _register_generated_asset(
                 final_mesh, "image_to_3d", "Image-to-3D generated asset",
-                input_path=image, metadata={"generation": res, "postprocess": post},
+                input_path=image, metadata={"pipeline": "image_to_3d", "postprocess": {key: (value.get("status") if isinstance(value, dict) else None) for key, value in post.items() if key != "warnings"}, "warnings": post.get("warnings", [])},
             )
             res["postprocess"] = post
             res["library_asset_id"] = record["asset_id"]
@@ -1084,7 +1089,7 @@ def build_gradio_interface():
                             t_tex_res = gr.Radio([512, 1024, 2048], value=1024, label="Texture resolution")
                             t_rig = gr.Checkbox(value=False, label="Prepare character rig for Blender")
                             t_anim = gr.Checkbox(value=False, label="Prepare animation for Blender")
-                            t_motion = gr.Dropdown(choices=["idle", "idle_breathing", "idle_look_around", "walk", "run", "jump", "crouch", "wave", "point", "turn_left", "turn_right"], value="idle", label="Animation")
+                            t_motion = gr.Dropdown(choices=ANIMATION_CHOICES, value="walk", label="Animation")
                             t_anim_preview = gr.HTML("<div class='m-card'>Select an animation to see its preview.</div>")
                             t_motion.change(lambda name: _animation_preview_card(name), inputs=[t_motion], outputs=[t_anim_preview], queue=False)
                         t_btn = gr.Button("Generate 3D", variant="primary")
@@ -1117,7 +1122,7 @@ def build_gradio_interface():
                             i_tex_res = gr.Radio([512, 1024, 2048], value=1024, label="Texture resolution")
                             i_rig = gr.Checkbox(value=False, label="Prepare character rig for Blender")
                             i_anim = gr.Checkbox(value=False, label="Prepare animation for Blender")
-                            i_motion = gr.Dropdown(choices=["idle", "idle_breathing", "idle_look_around", "walk", "run", "jump", "crouch", "wave", "point", "turn_left", "turn_right"], value="idle", label="Animation")
+                            i_motion = gr.Dropdown(choices=ANIMATION_CHOICES, value="walk", label="Animation")
                             i_anim_preview = gr.HTML("<div class='m-card'>Select an animation to see its preview.</div>")
                             i_motion.change(lambda name: _animation_preview_card(name), inputs=[i_motion], outputs=[i_anim_preview], queue=False)
                         i_btn = gr.Button("Generate 3D", variant="primary")
