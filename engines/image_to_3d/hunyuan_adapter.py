@@ -429,12 +429,15 @@ class HunyuanImageTo3DEngine:
             self.core.tasks.update_progress(task_id, 15.0, "preparing_image")
 
         # Decode and validate user input before acquiring the large neural model.
+        prep_started = time.perf_counter()
         prepared_image = self._prepare_image(src, rembg_flag)
+        prepare_seconds = round(time.perf_counter() - prep_started, 3)
 
         if task_id:
             self.core.tasks.update_progress(task_id, 30.0, "loading_hunyuan3d")
 
         t0 = time.perf_counter()
+        load_started = t0
         low_vram = self.core.config.get("gpu.low_vram_mode", True)
         unload_after = self.core.config.get(
             "gpu.unload_to_cpu_after_inference",
@@ -447,6 +450,7 @@ class HunyuanImageTo3DEngine:
             )
 
         with self.core.models.lease(self.MODEL_NAME, require_cuda=True) as pipeline:
+            load_seconds = round(time.perf_counter() - load_started, 3)
 
             def _infer(steps: int, guidance: float, octree_resolution: int, num_chunks: int):
                 import torch
@@ -481,6 +485,7 @@ class HunyuanImageTo3DEngine:
             if task_id:
                 self.core.tasks.update_progress(task_id, 55.0, "generating_shape")
 
+            infer_started = time.perf_counter()
             try:
                 mesh, recovery_info = self.core.recovery.run_with_gpu_recovery(
                     _infer,
@@ -492,6 +497,7 @@ class HunyuanImageTo3DEngine:
                     },
                 )
             finally:
+                inference_seconds = round(time.perf_counter() - infer_started, 3)
                 if (low_vram or unload_after) and not getattr(pipeline, "_redai_cpu_offload", False):
                     # Keep weights warm in CPU RAM while immediately freeing CUDA VRAM after inference
                     _move_pipeline_device(pipeline, "cpu")
@@ -550,7 +556,18 @@ class HunyuanImageTo3DEngine:
             color_mode = "image_projection_preview"
 
         elapsed = round(time.perf_counter() - t0, 2)
-        log.info("Image-to-3D generation finished in %.2fs -> %s", elapsed, final_path.name)
+        timings = {
+            "prepare_seconds": prepare_seconds,
+            "load_seconds": load_seconds,
+            "inference_seconds": inference_seconds,
+            "export_seconds": round(max(0.0, elapsed - load_seconds - inference_seconds), 2),
+            "total_seconds": round(prepare_seconds + elapsed, 2),
+        }
+        log.info(
+            "Image-to-3D generation finished in %.2fs (prepare %.2fs, load %.2fs, inference %.2fs, export %.2fs) -> %s",
+            timings["total_seconds"], timings["prepare_seconds"], timings["load_seconds"],
+            timings["inference_seconds"], timings["export_seconds"], final_path.name,
+        )
         self.core.understanding.context.active_image_path = str(src)
         self.core.understanding.context.active_mesh_path = str(final_path)
 
@@ -568,6 +585,7 @@ class HunyuanImageTo3DEngine:
                 "octree_resolution": octree_val,
                 "seed": seed_val,
                 "duration_sec": elapsed,
+                "timings": timings,
                 "recovery": recovery_info,
                 "geometry": geometry_report,
                 "exports": exports,
@@ -583,6 +601,7 @@ class HunyuanImageTo3DEngine:
             "glb_path": str(exports.get("glb", {}).get("path", final_path)),
             "exports": exports,
             "duration_sec": elapsed,
+            "timings": timings,
             "recovery": recovery_info,
             "geometry": geometry_report,
             "message": (

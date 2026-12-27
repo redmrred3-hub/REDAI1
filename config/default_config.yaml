@@ -44,6 +44,9 @@ gpu:
   unload_to_cpu_after_inference: true
   staged_execution: true
   clear_cache_between_stages: true
+  # Keep already-loaded pipelines resident when free VRAM still covers the incoming model.
+  keep_models_warm: true
+  keep_models_warm_reserve_gb: 0.5
 
 # ─── Stage 1: Core Orchestrator ──────────────────────────────────────
 core:
@@ -89,6 +92,20 @@ text_to_3d:
 generation:
   default_steps: 20
   default_octree_resolution: 192
+  # Speed / detail presets (Studio dropdown + API helpers in core/presets.py)
+  presets:
+    fast:
+      steps: 12
+      octree_resolution: 192
+      texture_resolution: 512
+    balanced:
+      steps: 20
+      octree_resolution: 256
+      texture_resolution: 1024
+    detailed:
+      steps: 30
+      octree_resolution: 384
+      texture_resolution: 2048
   text_to_image:
     enabled: true
     model_id: stabilityai/sd-turbo
@@ -126,6 +143,9 @@ geometry:
 texture:
   prefer_hunyuan_paint: true
   default_texture_resolution: 512
+  # Hunyuan3D-Paint multiview settings: lower views/resolution is faster, higher is sharper.
+  paint_max_num_view: 6
+  paint_resolution: 512
 
 # ─── Stage 7: Browser Studio ──────────────────────────────────────────
 browser:

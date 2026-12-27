@@ -114,3 +114,48 @@ def test_hunyuan_shape_subfolder_environment_override(monkeypatch, tmp_path):
     assert paths["dataset_root"] == tmp_path.resolve()
     assert paths["shape_checkpoint"] == (tmp_path / "ckpt" / "DiT" / "model.fp16.ckpt")
     assert paths["shape_config"] == (tmp_path / "ckpt" / "DiT" / "config.yaml")
+
+
+def test_model_manager_keep_warm_retains_models_when_vram_allows():
+    hw = MagicMock(spec=HardwareMonitor)
+    hw.gpu_status.return_value = {"cuda_available": True, "free_vram_gb": 14.5}
+    mgr = ModelManager(hw, staged_execution=True, clear_cache_between_stages=False, keep_warm=True, keep_warm_reserve_gb=0.5)
+    unloaded = []
+    mgr.register("stage_a", "t2i", loader=lambda: {"model": "A"}, unloader=lambda m: unloaded.append("A"), min_vram_gb=5.0)
+    mgr.register("stage_b", "shape", loader=lambda: {"model": "B"}, unloader=lambda m: unloaded.append("B"), min_vram_gb=9.5)
+
+    assert mgr.acquire("stage_a")["model"] == "A"
+    assert mgr.acquire("stage_b")["model"] == "B"
+
+    assert unloaded == []
+    assert mgr.status()["stage_a"]["loaded"] is True
+    assert mgr.status()["stage_b"]["loaded"] is True
+
+
+def test_model_manager_keep_warm_unloads_when_vram_is_tight():
+    hw = MagicMock(spec=HardwareMonitor)
+    hw.gpu_status.return_value = {"cuda_available": True, "free_vram_gb": 9.7}
+    mgr = ModelManager(hw, staged_execution=True, clear_cache_between_stages=False, keep_warm=True, keep_warm_reserve_gb=0.5)
+    unloaded = []
+    mgr.register("stage_a", "t2i", loader=lambda: {"model": "A"}, unloader=lambda m: unloaded.append("A"), min_vram_gb=5.0)
+    mgr.register("stage_b", "shape", loader=lambda: {"model": "B"}, unloader=lambda m: unloaded.append("B"), min_vram_gb=9.5)
+
+    assert mgr.acquire("stage_a")["model"] == "A"
+    assert mgr.acquire("stage_b")["model"] == "B"
+
+    assert unloaded == ["A"]
+    assert mgr.status()["stage_a"]["loaded"] is False
+    assert mgr.status()["stage_b"]["loaded"] is True
+
+
+def test_model_manager_reports_load_timing_and_count():
+    hw = MagicMock(spec=HardwareMonitor)
+    hw.gpu_status.return_value = {"cuda_available": True, "free_vram_gb": 16.0}
+    mgr = ModelManager(hw, staged_execution=False, clear_cache_between_stages=False)
+    mgr.register("tiny", "shape", loader=lambda: {"model": "T"}, min_vram_gb=0.0)
+
+    mgr.acquire("tiny")
+    mgr.acquire("tiny")
+    status = mgr.status()["tiny"]
+    assert status["load_count"] == 1
+    assert status["load_seconds"] is not None and status["load_seconds"] >= 0.0
