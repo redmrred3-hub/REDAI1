@@ -11,6 +11,9 @@ from typing import Any, Dict, Optional
 
 from PIL import Image, ImageFilter
 
+from core.performance import performance_summary, reset_gpu_peak
+from core.presets import normalize_profile_name, resolve_profile
+
 from core.exceptions import DatasetMissingError, DependencyError, GenerationError, GPUConstraintError, ModelLoadError
 
 log = logging.getLogger("red_ai.image_to_3d")
@@ -330,6 +333,7 @@ class HunyuanImageTo3DEngine:
         project_colors: bool = False,
         export_formats: Optional[list[str]] = None,
         task_id: Optional[str] = None,
+        profile: Optional[str] = None,
     ) -> Dict[str, Any]:
         src = Path(image_path)
         if not src.is_file():
@@ -373,9 +377,23 @@ class HunyuanImageTo3DEngine:
                 )
             return parsed
 
-        steps_val = _validated_int("steps", steps, self.core.config.get("image_to_3d.default_steps", 25), 1, 100)
-        guidance_val = _validated_float("guidance", guidance, self.core.config.get("image_to_3d.default_guidance", 5.0), 0.0, 20.0)
-        octree_val = _validated_int("octree_resolution", octree_resolution, self.core.config.get("image_to_3d.default_octree_resolution", 256), 64, 512)
+        profile_name: Optional[str] = None
+        profile_values: Dict[str, Any] = {}
+        if profile is not None:
+            if not isinstance(profile, str) or not profile.strip():
+                raise GenerationError("profile must be a non-empty string.", code="INVALID_GENERATION_PROFILE")
+            try:
+                profile_name = normalize_profile_name(profile)
+                profile_values = resolve_profile(self.core, profile)
+            except KeyError as exc:
+                raise GenerationError(str(exc), code="INVALID_GENERATION_PROFILE") from exc
+
+        steps_default = profile_values.get("steps", self.core.config.get("image_to_3d.default_steps", 25))
+        guidance_default = profile_values.get("guidance", self.core.config.get("image_to_3d.default_guidance", 5.0))
+        octree_default = profile_values.get("octree_resolution", self.core.config.get("image_to_3d.default_octree_resolution", 256))
+        steps_val = _validated_int("steps", steps, steps_default, 1, 100)
+        guidance_val = _validated_float("guidance", guidance, guidance_default, 0.0, 20.0)
+        octree_val = _validated_int("octree_resolution", octree_resolution, octree_default, 64, 512)
         chunks_val = _validated_int("num_chunks", num_chunks, self.core.config.get("image_to_3d.default_num_chunks", 8000), 1, 100000)
         seed_val = _validated_int("seed", seed, self.core.config.get("image_to_3d.default_seed", 1234), 0, 4294967295)
         if not isinstance(process_geometry, bool) or not isinstance(project_colors, bool):
@@ -451,6 +469,7 @@ class HunyuanImageTo3DEngine:
 
         with self.core.models.lease(self.MODEL_NAME, require_cuda=True) as pipeline:
             load_seconds = round(time.perf_counter() - load_started, 3)
+            reset_gpu_peak()
 
             def _infer(steps: int, guidance: float, octree_resolution: int, num_chunks: int):
                 import torch
@@ -563,6 +582,17 @@ class HunyuanImageTo3DEngine:
             "export_seconds": round(max(0.0, elapsed - load_seconds - inference_seconds), 2),
             "total_seconds": round(prepare_seconds + elapsed, 2),
         }
+        performance = performance_summary(
+            timings["total_seconds"],
+            timings,
+            output={
+                "file": final_path.name,
+                "formats": sorted(exports),
+                "size_bytes": final_path.stat().st_size if final_path.is_file() else 0,
+                "faces": int(geometry_report.get("faces", len(mesh.faces))) if isinstance(geometry_report, dict) else int(len(mesh.faces)),
+                "profile": profile_name,
+            },
+        )
         log.info(
             "Image-to-3D generation finished in %.2fs (prepare %.2fs, load %.2fs, inference %.2fs, export %.2fs) -> %s",
             timings["total_seconds"], timings["prepare_seconds"], timings["load_seconds"],
@@ -584,8 +614,10 @@ class HunyuanImageTo3DEngine:
                 "guidance": guidance_val,
                 "octree_resolution": octree_val,
                 "seed": seed_val,
+                "profile": profile_name,
                 "duration_sec": elapsed,
                 "timings": timings,
+                "performance": performance,
                 "recovery": recovery_info,
                 "geometry": geometry_report,
                 "exports": exports,
@@ -600,8 +632,10 @@ class HunyuanImageTo3DEngine:
             "mesh_path": str(final_path),
             "glb_path": str(exports.get("glb", {}).get("path", final_path)),
             "exports": exports,
+            "profile": profile_name,
             "duration_sec": elapsed,
             "timings": timings,
+            "performance": performance,
             "recovery": recovery_info,
             "geometry": geometry_report,
             "message": (

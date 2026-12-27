@@ -33,6 +33,7 @@ ACTION_SPECS: Dict[str, Dict[str, Any]] = {
     "import_asset": {"destructive": False, "description": "Import a validated 3D asset file into the Blender scene."},
     "transform_object": {"destructive": False, "description": "Translate, rotate, or scale a named or active object."},
     "modify_geometry": {"destructive": False, "description": "Apply safe geometry modifiers (subdivide, bevel, decimate, etc.)."},
+    "cleanup_mesh": {"destructive": False, "description": "Merge duplicate vertices, remove loose/degenerate geometry, fix normals, and shade smooth."},
     "hardops_workflow": {"destructive": False, "description": "Hard Ops bevel finish, sharpen, weighted normals, mirror, array, solidify, clean, or apply."},
     "boxcutter_workflow": {"destructive": False, "description": "Boxcutter boolean box/circle/ngon/slice/inset cuts with optional array & bevel."},
     "create_pbr_material": {"destructive": False, "description": "Create a Principled BSDF material compatible with Blender 5.1."},
@@ -179,6 +180,21 @@ def validate_blender_operation(
                 raise ValidationError("Decimate ratio must be between 0.05 and 1.0.", code="INVALID_PARAM")
             params["ratio"] = r
 
+    elif action == "cleanup_mesh":
+        merge_distance = float(params.get("merge_distance", 0.0005))
+        if not math.isfinite(merge_distance) or not (0.0 <= merge_distance <= 0.1):
+            raise ValidationError("cleanup_mesh merge_distance must be between 0.0 and 0.1 meters.", code="INVALID_PARAM")
+        params["merge_distance"] = merge_distance
+        for key in ("fix_normals", "remove_loose", "remove_degenerate", "shade_smooth"):
+            value = params.get(key, True)
+            if not isinstance(value, bool):
+                raise ValidationError(f"cleanup_mesh {key} must be a boolean.", code="INVALID_PARAM")
+            params[key] = value
+        auto_smooth = float(params.get("auto_smooth_deg", 35.0))
+        if not math.isfinite(auto_smooth) or not (0.0 <= auto_smooth <= 180.0):
+            raise ValidationError("cleanup_mesh auto_smooth_deg must be between 0 and 180.", code="INVALID_PARAM")
+        params["auto_smooth_deg"] = auto_smooth
+
     elif action == "create_pbr_material":
         presets = {"custom", "metal", "plastic", "rubber", "wood", "ceramic", "glass", "emissive"}
         preset = str(params.get("preset", "custom")).lower()
@@ -288,6 +304,13 @@ def validate_blender_operation(
                 raise SecurityError(f"Export path outside allowed roots: {out_p}", code="PATH_TRAVERSAL_BLOCKED")
         params["format"] = fmt
         params["filepath"] = str(out_p)
+        if "selected_only" in params and not isinstance(params["selected_only"], bool):
+            raise ValidationError("export_asset selected_only must be a boolean.", code="INVALID_PARAM")
+        if params.get("object_name") is not None:
+            object_name = str(params["object_name"]).strip()
+            if not object_name or len(object_name) > 128:
+                raise ValidationError("export_asset object_name must be 1..128 characters.", code="INVALID_PARAM")
+            params["object_name"] = object_name
 
     elif action == "create_armature":
         preset = str(params.get("preset", "spine_chain")).lower()

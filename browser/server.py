@@ -45,8 +45,10 @@ class AssistantChatRequest(BaseModel):
 class TextTo3DRequest(BaseModel):
     prompt: str
     style: Optional[str] = None
-    steps: Optional[int] = 25
-    octree_resolution: Optional[int] = 256
+    profile: Optional[str] = None
+    steps: Optional[int] = None
+    guidance: Optional[float] = None
+    octree_resolution: Optional[int] = None
     seed: Optional[int] = 1234
     allow_procedural_fallback: bool = True
     project_colors: bool = True
@@ -72,26 +74,6 @@ class OptimizationRequest(BaseModel):
 class TerrainRequest(BaseModel):
     prompt: str = ""
     config: Dict[str, Any] = Field(default_factory=dict)
-    output_dir: Optional[str] = None
-    async_mode: bool = False
-
-
-class RigRequest(BaseModel):
-    mesh_path: str
-    preset_name: str = "biped_simple"
-    skinning_method: str = "heat_diffusion"
-    max_influences: int = Field(default=4, ge=1, le=8)
-    output_dir: Optional[str] = None
-    async_mode: bool = False
-
-
-class AnimationGenerateRequest(BaseModel):
-    mesh_path: str
-    preset_name: str = "biped_simple"
-    motion_type: str = "walk"
-    speed: float = Field(default=1.0, gt=0.0, le=10.0)
-    skinning_method: str = "heat_diffusion"
-    max_influences: int = Field(default=4, ge=1, le=8)
     output_dir: Optional[str] = None
     async_mode: bool = False
 
@@ -132,6 +114,14 @@ class BlenderRequest(BaseModel):
 
 class BlenderLaunchRequest(BaseModel):
     headless: bool = False
+
+
+class BlenderProcessRequest(BaseModel):
+    mesh_path: str
+    material_preset: str = "metal"
+    export_formats: List[str] = Field(default_factory=lambda: ["glb"])
+    render_preview: bool = True
+    output_dir: Optional[str] = None
 
 
 class BlenderBundleRequest(BaseModel):
@@ -269,45 +259,53 @@ def create_app(core_instance=None, mount_gradio: bool = False) -> FastAPI:
             asset_id = rec["asset_id"]
         return {"mesh_path": str(dest), "filename": dest.name, "geometry": geometry, "asset_id": asset_id}
 
+    @app.get("/api/generation/profiles")
+    def api_generation_profiles():
+        from core.presets import available_profiles, profile_label
+        profiles = available_profiles(core)
+        return {
+            "profiles": [
+                {"name": name, "label": profile_label(name), "values": values}
+                for name, values in profiles.items()
+            ]
+        }
+
     @app.post("/api/generate/text")
     def api_generate_text(req: TextTo3DRequest):
+        kwargs = dict(
+            prompt=req.prompt,
+            style=req.style,
+            steps=req.steps,
+            octree_resolution=req.octree_resolution,
+            seed=req.seed,
+            export_formats=req.export_formats,
+            allow_procedural_fallback=req.allow_procedural_fallback,
+            project_colors=req.project_colors,
+            enhance_prompt=req.enhance_prompt,
+            profile=req.profile,
+        )
+        if req.guidance is not None:
+            kwargs["guidance"] = req.guidance
         try:
             if req.async_mode:
                 rec = core.tasks.submit(
                     "text_to_3d",
                     f"Text-to-3D: {req.prompt[:60]}",
                     core.text_to_3d.generate,
-                    prompt=req.prompt,
-                    style=req.style,
-                    steps=req.steps,
-                    octree_resolution=req.octree_resolution,
-                    seed=req.seed,
-                    export_formats=req.export_formats,
-                    allow_procedural_fallback=req.allow_procedural_fallback,
-                    project_colors=req.project_colors,
-                    enhance_prompt=req.enhance_prompt,
+                    **kwargs,
                 )
                 return {"queued": True, "task": rec.to_dict()}
-            return core.text_to_3d.generate(
-                prompt=req.prompt,
-                style=req.style,
-                steps=req.steps,
-                octree_resolution=req.octree_resolution,
-                seed=req.seed,
-                export_formats=req.export_formats,
-                allow_procedural_fallback=req.allow_procedural_fallback,
-                project_colors=req.project_colors,
-                enhance_prompt=req.enhance_prompt,
-            )
+            return core.text_to_3d.generate(**kwargs)
         except RedAIError as exc:
             raise HTTPException(status_code=400, detail={"error": str(exc), "code": exc.code})
 
     @app.post("/api/generate/image")
     async def api_generate_image(
         file: UploadFile = File(...),
-        steps: int = Form(25),
-        guidance: float = Form(5.0),
-        octree_resolution: int = Form(256),
+        profile: Optional[str] = Form(None),
+        steps: Optional[int] = Form(None),
+        guidance: Optional[float] = Form(None),
+        octree_resolution: Optional[int] = Form(None),
         seed: int = Form(1234),
         remove_background: bool = Form(True),
         project_colors: bool = Form(True),
@@ -322,21 +320,7 @@ def create_app(core_instance=None, mount_gradio: bool = False) -> FastAPI:
         dest = assets_dir / f"{safe_name}{ext}"
         dest.write_bytes(await file.read())
         try:
-            if async_mode:
-                rec = core.tasks.submit(
-                    "image_to_3d",
-                    f"Image-to-3D: {dest.name}",
-                    core.image_to_3d.generate,
-                    image_path=dest,
-                    steps=steps,
-                    guidance=guidance,
-                    octree_resolution=octree_resolution,
-                    seed=seed,
-                    remove_background=remove_background,
-                    project_colors=project_colors,
-                )
-                return {"queued": True, "task": rec.to_dict(), "uploaded_image": str(dest)}
-            return core.image_to_3d.generate(
+            gen_kwargs = dict(
                 image_path=dest,
                 steps=steps,
                 guidance=guidance,
@@ -344,7 +328,17 @@ def create_app(core_instance=None, mount_gradio: bool = False) -> FastAPI:
                 seed=seed,
                 remove_background=remove_background,
                 project_colors=project_colors,
+                profile=profile,
             )
+            if async_mode:
+                rec = core.tasks.submit(
+                    "image_to_3d",
+                    f"Image-to-3D: {dest.name}",
+                    core.image_to_3d.generate,
+                    **gen_kwargs,
+                )
+                return {"queued": True, "task": rec.to_dict(), "uploaded_image": str(dest)}
+            return core.image_to_3d.generate(**gen_kwargs)
         except RedAIError as exc:
             raise HTTPException(status_code=400, detail={"error": str(exc), "code": exc.code, "uploaded_image": str(dest)})
 
@@ -387,52 +381,6 @@ def create_app(core_instance=None, mount_gradio: bool = False) -> FastAPI:
             return _run()
         except (RedAIError, ValueError) as exc:
             raise HTTPException(status_code=400, detail=str(exc))
-
-    @app.post("/api/rigging/auto")
-    def api_rigging_auto(req: RigRequest):
-        def _run():
-            return core.rig_mesh(
-                mesh_path=req.mesh_path,
-                preset_name=req.preset_name,
-                skinning_method=req.skinning_method,
-                max_influences=req.max_influences,
-                output_dir=req.output_dir,
-            )
-        try:
-            if req.async_mode:
-                rec = core.tasks.submit("auto_rig", f"Rig: {Path(req.mesh_path).name}", _run)
-                return {"queued": True, "task": rec.to_dict()}
-            return _run()
-        except (RedAIError, FileNotFoundError, ValueError) as exc:
-            raise HTTPException(status_code=400, detail=str(exc))
-
-    @app.post("/api/animation/generate")
-    def api_animation_generate(req: AnimationGenerateRequest):
-        def _run():
-            return core.generate_animation(
-                mesh_path=req.mesh_path,
-                preset_name=req.preset_name,
-                motion_type=req.motion_type,
-                speed=req.speed,
-                skinning_method=req.skinning_method,
-                max_influences=req.max_influences,
-                output_dir=req.output_dir,
-            )
-        try:
-            if req.async_mode:
-                rec = core.tasks.submit("animation_generation", f"Animate: {Path(req.mesh_path).name}", _run)
-                return {"queued": True, "task": rec.to_dict()}
-            return _run()
-        except (RedAIError, FileNotFoundError, ValueError) as exc:
-            raise HTTPException(status_code=400, detail=str(exc))
-
-    @app.get("/api/animation/catalog")
-    def api_animation_catalog():
-        return {
-            "rig_presets": core.rigging.list_presets(),
-            "animation_presets": core.procedural_animation.library.list_animations(),
-            "execution": "Live armature creation, rigging, and animation baking are delegated to the Blender bridge.",
-        }
 
     @app.post("/api/pipeline/run")
     def api_pipeline_run(req: AssetPipelineRequest):
@@ -513,6 +461,23 @@ def create_app(core_instance=None, mount_gradio: bool = False) -> FastAPI:
     @app.get("/api/blender/status")
     def api_blender_status():
         return core.blender_controller.status()
+
+    @app.get("/api/blender/health")
+    def api_blender_health(launch: bool = True):
+        return core.blender_controller.health_check(launch_if_needed=launch)
+
+    @app.post("/api/blender/process")
+    def api_blender_process(req: BlenderProcessRequest):
+        try:
+            return core.blender_controller.process_mesh_in_blender(
+                mesh_path=req.mesh_path,
+                output_dir=req.output_dir,
+                material_preset=req.material_preset,
+                export_formats=req.export_formats,
+                render_preview=req.render_preview,
+            )
+        except (RedAIError, FileNotFoundError, ValueError) as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
 
     @app.post("/api/blender/plan")
     def api_blender_plan(req: BlenderRequest):

@@ -30,6 +30,7 @@ ALLOWED_ACTIONS = {
     "import_asset",
     "transform_object",
     "modify_geometry",
+    "cleanup_mesh",
     "hardops_workflow",
     "boxcutter_workflow",
     "create_pbr_material",
@@ -594,6 +595,35 @@ def execute_bpy_action(action: str, params: Dict[str, Any], confirmed: bool = Fa
             if params.get("apply_modifier", True):
                 bpy.ops.object.modifier_apply(modifier=mod.name)
         return {"ok": True, "object_name": obj.name, "polygons": len(obj.data.polygons), "vertices": len(obj.data.vertices)}
+
+    if action == "cleanup_mesh":
+        obj = _resolve_object(bpy, params.get("object_name"))
+        if obj is None or obj.type != "MESH":
+            return {"ok": False, "error": "Mesh cleanup requires a target MESH object."}
+        _ensure_object_mode(bpy)
+        _select_only(bpy, obj)
+        before = {"vertices": len(obj.data.vertices), "polygons": len(obj.data.polygons)}
+        bpy.ops.object.mode_set(mode="EDIT")
+        bpy.ops.mesh.select_all(action="SELECT")
+        merge_distance = float(params.get("merge_distance", 0.0005))
+        if merge_distance > 0:
+            bpy.ops.mesh.remove_doubles(threshold=merge_distance)
+        if params.get("remove_loose", True):
+            bpy.ops.mesh.delete_loose()
+        if params.get("remove_degenerate", True):
+            bpy.ops.mesh.dissolve_degenerate(threshold=0.0001)
+        if params.get("fix_normals", True):
+            bpy.ops.mesh.normals_make_consistent(inside=False)
+        bpy.ops.object.mode_set(mode="OBJECT")
+        if params.get("shade_smooth", True):
+            _apply_auto_smooth(bpy, obj, float(params.get("auto_smooth_deg", 35.0)))
+        return {
+            "ok": True,
+            "object_name": obj.name,
+            "before": before,
+            "vertices": len(obj.data.vertices),
+            "polygons": len(obj.data.polygons),
+        }
 
     if action == "create_pbr_material":
         name = str(params.get("name", "RED_AI_Material"))
@@ -1525,14 +1555,38 @@ def execute_bpy_action(action: str, params: Dict[str, Any], confirmed: bool = Fa
         if not any(o.type == "LIGHT" for o in scene.objects):
             execute_bpy_action("setup_lighting", {"rig": "studio_3point", "energy": 1200.0})
         engines = [e.identifier for e in scene.render.bl_rna.properties["engine"].enum_items]
-        scene.render.engine = "BLENDER_EEVEE_NEXT" if "BLENDER_EEVEE_NEXT" in engines else ("BLENDER_EEVEE" if "BLENDER_EEVEE" in engines else "CYCLES")
-        res = int(params.get("resolution", 768))
+        background = bool(getattr(bpy.app, "background", False))
+        if background or params.get("use_cycles"):
+            order = ("CYCLES", "BLENDER_EEVEE_NEXT", "BLENDER_EEVEE")
+        else:
+            order = ("BLENDER_EEVEE_NEXT", "BLENDER_EEVEE", "CYCLES")
+        candidates = []
+        for want in order:
+            if want in engines and want not in candidates:
+                candidates.append(want)
+        if not candidates:
+            candidates = engines[:1]
+        res = int(params.get("resolution", 640))
         scene.render.resolution_x = scene.render.resolution_y = res
         scene.render.resolution_percentage = 100
         scene.render.image_settings.file_format = "PNG"
         scene.render.filepath = str(fp)
-        bpy.ops.render.render(write_still=True)
-        return {"ok": True, "filepath": str(fp), "engine": scene.render.engine, "size_bytes": fp.stat().st_size if fp.is_file() else 0}
+        samples = max(4, min(256, int(params.get("samples", 24))))
+        last_error = None
+        for engine in candidates:
+            try:
+                scene.render.engine = engine
+                if engine == "CYCLES":
+                    scene.cycles.samples = samples
+                    scene.cycles.device = str(params.get("cycles_device", "CPU")).upper()
+                bpy.ops.render.render(write_still=True)
+                if fp.is_file() and fp.stat().st_size > 0:
+                    return {"ok": True, "filepath": str(fp), "engine": engine, "size_bytes": fp.stat().st_size}
+                last_error = f"{engine} produced no image file."
+            except Exception as exc:
+                last_error = f"{engine}: {type(exc).__name__}: {exc}"
+                continue
+        return {"ok": False, "error": f"Render failed on all available engines ({last_error})."}
 
     if action == "export_asset":
         requested_filepath = Path(str(params["filepath"]))
@@ -1547,10 +1601,17 @@ def execute_bpy_action(action: str, params: Dict[str, Any], confirmed: bool = Fa
             filepath = requested_filepath.with_name(f"{requested_filepath.stem}_{suffix}{requested_filepath.suffix}")
             suffix += 1
         fmt = str(params.get("format", filepath.suffix.lstrip("."))).lower()
+        selected_only = bool(params.get("selected_only", False))
+        if params.get("object_name"):
+            target_obj = _resolve_object(bpy, params.get("object_name"))
+            if target_obj is None:
+                return {"ok": False, "error": f"export_asset object not found: {params.get('object_name')}"}
+            _select_only(bpy, target_obj)
+            selected_only = True
         if fmt == "fbx":
-            bpy.ops.export_scene.fbx(
+            fbx_kwargs = dict(
                 filepath=str(filepath),
-                use_selection=False,
+                use_selection=selected_only,
                 apply_scale_options="FBX_SCALE_ALL",
                 apply_unit_scale=True,
                 axis_forward="-Z",
@@ -1560,23 +1621,44 @@ def execute_bpy_action(action: str, params: Dict[str, Any], confirmed: bool = Fa
                 bake_anim=True,
                 bake_anim_use_all_actions=True,
                 bake_anim_simplify_factor=0.0,
+                path_mode="COPY",
+                embed_textures=True,
             )
+            try:
+                bpy.ops.export_scene.fbx(**fbx_kwargs)
+            except TypeError:
+                fbx_kwargs.pop("embed_textures", None)
+                bpy.ops.export_scene.fbx(**fbx_kwargs)
         elif fmt in {"glb", "gltf"}:
-            bpy.ops.export_scene.gltf(
+            gltf_kwargs = dict(
                 filepath=str(filepath),
                 export_format="GLB" if fmt == "glb" else "GLTF_SEPARATE",
                 export_animations=True,
+                use_selection=selected_only,
             )
+            try:
+                bpy.ops.export_scene.gltf(**gltf_kwargs)
+            except TypeError:
+                gltf_kwargs.pop("use_selection", None)
+                bpy.ops.export_scene.gltf(**gltf_kwargs)
         elif fmt == "obj":
             if hasattr(bpy.ops.wm, "obj_export"):
-                bpy.ops.wm.obj_export(filepath=str(filepath))
+                obj_kwargs = dict(filepath=str(filepath), export_materials=True, path_mode="COPY", export_selected_objects=selected_only)
+                try:
+                    bpy.ops.wm.obj_export(**obj_kwargs)
+                except TypeError:
+                    bpy.ops.wm.obj_export(filepath=str(filepath))
             else:
-                bpy.ops.export_scene.obj(filepath=str(filepath))
+                bpy.ops.export_scene.obj(filepath=str(filepath), use_selection=selected_only)
         elif fmt == "stl":
             if hasattr(bpy.ops.wm, "stl_export"):
-                bpy.ops.wm.stl_export(filepath=str(filepath))
+                stl_kwargs = dict(filepath=str(filepath), export_selected_objects=selected_only)
+                try:
+                    bpy.ops.wm.stl_export(**stl_kwargs)
+                except TypeError:
+                    bpy.ops.wm.stl_export(filepath=str(filepath))
             else:
-                bpy.ops.export_mesh.stl(filepath=str(filepath))
+                bpy.ops.export_mesh.stl(filepath=str(filepath), use_selection=selected_only)
         else:
             return {"ok": False, "error": f"Unsupported export format: {fmt}"}
         result = {"ok": True, "filepath": str(filepath), "size_bytes": filepath.stat().st_size if filepath.exists() else 0}

@@ -61,19 +61,6 @@ These changes are implementation commits only. No new test suite, Kaggle inferen
 
 The passing suites include Hunyuan Paint constructor-failure cleanup, missing Blender bake-output fallback, fail-closed glTF metadata inspection, percent-encoded URI dependency copying, path-traversal rejection, and Kaggle GPU launcher cleanup. All 10 jobs passed. This is CPU/mock verification, not live GPU or application testing.
 
-## Character Studio and Kimodo motion integration
-
-- Added the Character & Motion Studio tab to the classic Gradio interface.
-- Humanoit adapter: checks Node.js 22.12+, an existing checkout, installed npm dependencies and completed local setup; can explicitly launch the editor; validates imported GLB 2.0 metadata and registers rigged character exports in the Model Library.
-- kimodo.cpp adapter: checks an existing Go demo checkout and the presence of motion GGUF + tokenizer GGUF files; can explicitly launch the upstream Go demo; it does not download weights or generate motion automatically.
-- Kimodo GLB importer: reads GLB binary/accessor data with bounds checks, validates skeleton nodes and supported LINEAR/STEP channels, samples local translations and quaternions, and creates RED AI Skeleton/AnimationClip records.
-- Retargeting: extracts the first skin hierarchy from a Humanoit GLB, builds the existing humanoid mapping, requires at least five mapped joints, and registers retargeted clips in the RED AI animation engine.
-- Limitation: Kimodo's GLB contains skeleton motion without the character mesh. The registered retargeted clip still requires the explicit Blender baking/export stage to produce a final skinned animated GLB/FBX. Skeleton naming may require a future explicit mapping profile.
-- Setup remains user-controlled. RED AI does not clone either repository, run publisher setup, download character packs/model weights, or automatically generate a character or animation.
-- Remote Kaggle localhost ports are not reachable from the user's desktop without a separate forwarding/exposure mechanism; RED AI does not create public tunnels.
-
-These are implementation commits only. No tests, CI, character generation, Kimodo motion inference, or live Blender runtime were run during this build pass.
-
 ## Remaining runtime verification gates
 
 These checks have **not** been executed by this GitHub build:
@@ -89,3 +76,18 @@ The CPU build is green. The project is not marked fully runtime-verified until t
 - `scripts/blender_live_smoke_test.py` — isolated Blender 5.1+ GLB export/import round-trip test using a factory scene and temporary files; it does not alter a user's saved project.
 
 These launchers are committed and ready, but have **not** been executed in their respective runtime environments. The final testing phase remains intentionally separate from this build phase.
+
+## `new-things` branch improvements
+
+All changes below live on the `new-things` branch (not merged to `main`).
+
+- **Generation profiles:** `Fast`, `Balanced`, `High Quality` profiles in `generation.profiles` and `core/presets.py` (steps, guidance, octree resolution, texture resolution, Hunyuan Paint views/resolution). Engines accept a `profile` argument; API exposes `/api/generation/profiles`; Studio dropdown applies the profile to the creation controls.
+- **Speed and memory:** keep-warm model manager (`gpu.keep_models_warm`), model load timing/counters, Hunyuan3D-Paint registered as a managed pipeline with configurable views/resolution, per-stage timings (prepare, load, inference, export, total) recorded on image-to-3D results.
+- **Blender 5.1 connection:** `BlenderController.ensure_bridge()` and `health_check()` (auto-launch headless, Kaggle headless fixed), new allowlisted `cleanup_mesh` action (merge duplicates, remove loose/degenerate, fix normals, shade smooth), automated `process_mesh_in_blender` workflow (import → cleanup → UV → PBR material → exports → preview render), selected-object export, texture-preserving FBX/OBJ export, headless-safe Cycles preview rendering. Studio Blender tab gains a bridge health-check button and a "Process Active Model in Blender" action.
+- **Materials and textures:** Studio generation now passes the input/reference image to the texture stage so image-based texturing (Hunyuan Paint when available, otherwise procedural PBR + Blender) can use it; downloads stay bundled as one ZIP (model + textures + maps).
+- **Studio navigation:** top-level tabs are Dashboard, Text-to-3D, Image-to-3D, Model Library, Blender Control, Terrain Studio, Settings. Mesh tools, materials, mesh optimization, complete pipeline, GPU monitor and logs are accordions inside those tabs. Character/Humanoit/Kimodo integration modules, documentation and character-motion API routes were removed.
+- **Exports:** FBX export routed through the Blender bridge (trimesh has no FBX writer) with a clear error when Blender is unavailable; FBX/OBJ exports preserve/copy textures.
+- **Reporting:** `core/performance.py` records GPU memory and per-stage timings; results carry a `performance` block (duration, timings, GPU memory, output summary) and Studio result cards show load/inference/texture time and GPU peak.
+- **Fix:** 16-bit terrain heightmap PNG export no longer passes a conflicting Pillow mode.
+
+Verification: CPU test suite passes (106 tests). No Kaggle GPU inference or live Blender runtime was exercised in this change pass.

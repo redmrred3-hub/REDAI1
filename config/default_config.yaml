@@ -92,20 +92,29 @@ text_to_3d:
 generation:
   default_steps: 20
   default_octree_resolution: 192
-  # Speed / detail presets (Studio dropdown + API helpers in core/presets.py)
-  presets:
+  # Generation profiles: Fast / Balanced / High Quality (core/presets.py)
+  profiles:
     fast:
       steps: 12
+      guidance: 5
       octree_resolution: 192
       texture_resolution: 512
+      paint_max_num_view: 4
+      paint_resolution: 512
     balanced:
       steps: 20
+      guidance: 5
       octree_resolution: 256
       texture_resolution: 1024
-    detailed:
+      paint_max_num_view: 6
+      paint_resolution: 512
+    high_quality:
       steps: 30
+      guidance: 6
       octree_resolution: 384
       texture_resolution: 2048
+      paint_max_num_view: 6
+      paint_resolution: 768
   text_to_image:
     enabled: true
     model_id: stabilityai/sd-turbo
@@ -209,6 +218,7 @@ blender:
   host: 127.0.0.1
   port: 9876
   command_timeout_sec: 300.0
+  auto_launch_headless: true
 
   # Auto-rig presets
   rig_presets:

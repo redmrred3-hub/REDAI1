@@ -5,9 +5,11 @@ import importlib.util
 import logging
 from pathlib import Path
 import sys
+import time
 from typing import Any, Dict, Optional
 
 from core.exceptions import GenerationError, GPUConstraintError
+from core.performance import performance_summary, reset_gpu_peak
 from core.task_manager import TaskManager
 
 from engines.texture.pbr_generator import (
@@ -476,6 +478,21 @@ class MaterialTextureEngine:
         )
         out_glb.parent.mkdir(parents=True, exist_ok=True)
         paint_status = self.hunyuan_paint_status()
+        started = time.perf_counter()
+        reset_gpu_peak()
+
+        def _with_performance(result: Dict[str, Any]) -> Dict[str, Any]:
+            duration = round(time.perf_counter() - started, 2)
+            result["duration_sec"] = duration
+            result["performance"] = performance_summary(
+                duration,
+                output={
+                    "file": Path(result.get("glb_path") or result.get("mesh_path") or out_glb).name,
+                    "texture_resolution": result.get("texture_resolution"),
+                    "maps": sorted((result.get("texture_maps") or {}).keys()),
+                },
+            )
+            return result
 
         # Blender's current material action creates a material datablock but
         # does not export a textured mesh. Use the complete CPU PBR packer here.
@@ -484,7 +501,7 @@ class MaterialTextureEngine:
                 result = self._run_hunyuan_paint(src, Path(image_path), out_glb)
                 result["paint_status"] = paint_status
                 self.core.understanding.context.active_mesh_path = str(out_glb)
-                return result
+                return _with_performance(result)
             except Exception as exc:
                 log.warning("Hunyuan3D-Paint failed; falling back to CPU PBR: %s", exc)
                 paint_status["runtime_error"] = f"{type(exc).__name__}: {exc}"
@@ -567,7 +584,7 @@ class MaterialTextureEngine:
                         "material_source": dataset_maps["material_source"],
                         "material_source_type": dataset_maps["material_source_type"],
                     })
-                    return blender_result
+                    return _with_performance(blender_result)
                 final_path = pack_pbr_glb(
                     mesh=mesh,
                     maps=generated["maps"],
@@ -577,7 +594,7 @@ class MaterialTextureEngine:
                 color_mode = "procedural_pbr_fallback"
                 engine_name = "RED_AI_PBR_Engine"
             self.core.understanding.context.active_mesh_path = str(final_path)
-            return {
+            return _with_performance({
                 "engine": engine_name,
                 "paint_used": False,
                 "paint_status": paint_status,
@@ -592,7 +609,7 @@ class MaterialTextureEngine:
                 "glb_path": str(final_path),
                 "size_bytes": final_path.stat().st_size,
                 "blender_executed": bool(blender_result),
-            }
+            })
         except Exception as exc:
             log.exception("Procedural PBR generation failed")
             raise GenerationError(

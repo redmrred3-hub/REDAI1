@@ -10,6 +10,7 @@ from pathlib import Path
 import platform
 import shutil
 import subprocess
+import threading
 import time
 from typing import Any, Deque, Dict, List, Optional
 
@@ -46,6 +47,7 @@ class BlenderController:
         self._process: Optional[subprocess.Popen] = None
         self._history: Deque[BlenderCommandRecord] = deque(maxlen=200)
         self._counter = 0
+        self._launch_lock = threading.Lock()
 
     def detect_blender(self) -> Dict[str, Any]:
         """Search explicit config, env var, PATH, standard install folders, and Windows Registry."""
@@ -170,6 +172,9 @@ class BlenderController:
                 recoverable=False,
             )
 
+        if self.core.config.environment == "kaggle":
+            headless = True
+
         bridge_script = self.core.config.path("repo_root") / "blender" / "communication" / "bridge_server.py"
         cmd = [detect["executable"]]
         if headless:
@@ -180,8 +185,6 @@ class BlenderController:
         env["RED_AI_BLENDER_HOST"] = "127.0.0.1"
         env["RED_AI_BLENDER_PORT"] = str(self.port)
         env.pop("RED_AI_BLENDER_TOKEN", None)
-        if self.core.config.environment == "kaggle":
-            headless = True
 
         self._process = subprocess.Popen(cmd, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         deadline = time.time() + wait_sec
@@ -206,6 +209,144 @@ class BlenderController:
             except subprocess.TimeoutExpired:
                 self._process.kill()
         self._process = None
+
+    def ensure_bridge(self, wait_sec: float = 30.0, headless: Optional[bool] = None) -> Dict[str, Any]:
+        """Return a connected bridge status, launching Blender headless first when needed.
+
+        Raises BlenderConnectionError with a clear code when Blender is not installed
+        or the bridge cannot be reached after launch.
+        """
+        if self.client.ping(connect_timeout=1.5):
+            return self.status()
+        detect = self.detect_blender()
+        if not detect["detected"]:
+            raise BlenderConnectionError(
+                "Blender executable not found on this machine. Install Blender 5.1.1 or set BLENDER_EXECUTABLE.",
+                code="BLENDER_NOT_INSTALLED",
+                recoverable=False,
+            )
+        with self._launch_lock:
+            if self.client.ping(connect_timeout=1.0):
+                return self.status()
+            use_headless = True if headless is None else bool(headless)
+            if self.core.config.environment == "kaggle":
+                use_headless = True
+            self.launch_blender(headless=use_headless, wait_sec=wait_sec)
+        return self.status()
+
+    def health_check(self, launch_if_needed: bool = True) -> Dict[str, Any]:
+        """Bridge health check: connection, version and a lightweight ping round trip."""
+        detect = self.detect_blender()
+        connected = self.client.ping(connect_timeout=1.5) is not None
+        if not connected and launch_if_needed and detect["detected"]:
+            try:
+                self.ensure_bridge()
+                connected = True
+            except Exception as exc:
+                return {
+                    "ok": False,
+                    "connected": False,
+                    "blender_detected": detect["detected"],
+                    "executable": detect["executable"],
+                    "version": detect["version"],
+                    "error": f"{type(exc).__name__}: {exc}",
+                }
+        return {
+            "ok": bool(connected),
+            "connected": bool(connected),
+            "blender_detected": detect["detected"],
+            "executable": detect["executable"],
+            "version": detect["version"],
+            "host": self.host,
+            "port": self.port,
+            "error": None if connected else "Blender bridge is not reachable.",
+        }
+
+    def process_mesh_in_blender(
+        self,
+        mesh_path: Path | str,
+        output_dir: Optional[Path | str] = None,
+        material_preset: str = "metal",
+        export_formats: Optional[List[str]] = None,
+        render_preview: bool = True,
+        light_rig: str = "studio_3point",
+        auto_smooth_deg: float = 35.0,
+        resolution: int = 640,
+    ) -> Dict[str, Any]:
+        """Automated Blender processing: import -> cleanup -> UV -> PBR material -> exports -> render."""
+        from core.presets import blender_material_preset
+
+        src = Path(mesh_path).expanduser().resolve()
+        if not src.is_file():
+            raise FileNotFoundError(f"Mesh not found: {src}")
+        out_dir = Path(output_dir) if output_dir else self.core.config.path("exports_dir") / "Blender"
+        out_dir.mkdir(parents=True, exist_ok=True)
+        formats = [str(f).lower().lstrip(".") for f in (export_formats or ["glb"])]
+        for fmt in formats:
+            if fmt not in {"glb", "fbx", "obj", "stl"}:
+                raise ValueError(f"Unsupported Blender export format '{fmt}'. Use glb, fbx, obj or stl.")
+        preset = blender_material_preset(material_preset)
+        started = time.perf_counter()
+        bridge = self.ensure_bridge()
+        steps: List[Dict[str, Any]] = []
+
+        def _step(action: str, params: Dict[str, Any], required: bool = True) -> Optional[Dict[str, Any]]:
+            try:
+                res = self.execute_operation({"action": action, "params": params})
+                steps.append({"action": action, "ok": True})
+                return res
+            except Exception as exc:
+                steps.append({"action": action, "ok": False, "error": str(exc)})
+                if required:
+                    raise
+                return None
+
+        imported = _step("import_asset", {"filepath": str(src)})
+        obj_name = (imported or {}).get("active_mesh")
+        if not obj_name:
+            raise BlenderConnectionError(
+                "Blender imported the mesh but did not report a mesh object.",
+                code="BLENDER_PROCESS_FAILED",
+                recoverable=True,
+            )
+        _step("cleanup_mesh", {"object_name": obj_name, "auto_smooth_deg": float(auto_smooth_deg)}, required=False)
+        _step("unwrap_uvs", {"object_name": obj_name, "mode": "smart_project"}, required=False)
+        mat = _step("create_pbr_material", {"name": f"RED_AI_{obj_name}_Mat", "preset": preset})
+        material_name = (mat or {}).get("material_name")
+        if material_name:
+            _step("assign_material", {"object_name": obj_name, "material_name": material_name}, required=False)
+
+        exports: List[Dict[str, Any]] = []
+        for fmt in formats:
+            target = out_dir / f"{src.stem}_blender.{fmt}"
+            exported = _step("export_asset", {"filepath": str(target), "format": fmt, "object_name": obj_name}, required=False)
+            if exported and exported.get("filepath"):
+                exports.append({"format": fmt, "path": exported["filepath"], "size_bytes": exported.get("size_bytes", 0)})
+
+        preview_path = None
+        if render_preview:
+            _step("setup_camera", {}, required=False)
+            _step("setup_lighting", {"rig": light_rig}, required=False)
+            preview_target = out_dir / f"{src.stem}_preview.png"
+            rendered = _step(
+                "render_preview",
+                {"filepath": str(preview_target), "resolution": int(resolution)},
+                required=False,
+            )
+            if rendered and rendered.get("ok") and preview_target.is_file():
+                preview_path = str(preview_target)
+
+        return {
+            "executed_live": True,
+            "object_name": obj_name,
+            "material_name": material_name,
+            "material_preset": preset,
+            "exports": exports,
+            "preview_path": preview_path,
+            "steps": steps,
+            "duration_sec": round(time.perf_counter() - started, 2),
+            "bridge": bridge,
+        }
 
     def execute_operation(
         self,

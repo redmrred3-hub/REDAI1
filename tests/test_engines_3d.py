@@ -568,3 +568,20 @@ def test_text_to_3d_rejects_invalid_numeric_options_before_availability(isolated
             with pytest.raises(GenerationError) as error:
                 isolated_core.text_to_3d.generate("A small robot", **options)
             assert expected in str(error.value).lower()
+
+
+def test_hunyuan_rejects_unknown_profile_before_model_load(isolated_core, tmp_path: Path):
+    image_path = tmp_path / "valid_profile.png"
+    Image.new("RGB", (64, 64), (90, 100, 110)).save(image_path)
+    with patch.object(isolated_core.models, "acquire") as acquire:
+        with pytest.raises(GenerationError) as error:
+            isolated_core.image_to_3d.generate(image_path, profile="cinematic")
+        assert error.value.code == "INVALID_GENERATION_PROFILE"
+        acquire.assert_not_called()
+
+
+def test_text_to_3d_rejects_unknown_profile_before_availability(isolated_core):
+    with patch.object(isolated_core.image_to_3d, "availability", side_effect=AssertionError("availability must not run")):
+        with pytest.raises(GenerationError) as error:
+            isolated_core.text_to_3d.generate("A small lamp", profile="ultra_max")
+        assert error.value.code == "INVALID_GENERATION_PROFILE"

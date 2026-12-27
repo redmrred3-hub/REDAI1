@@ -77,3 +77,11 @@ Do not treat the project as fully runtime-verified until the real Kaggle generat
 - `scripts/blender_live_smoke_test.py`: runs an isolated live Blender GLB export/import round trip without opening or overwriting a user's project file.
 
 **Important:** preparing these launchers is build work, not runtime testing. No real Hunyuan GPU inference or live Blender execution is claimed.
+
+## `new-things` branch (not merged to main)
+
+Implemented: Fast/Balanced/High Quality generation profiles, keep-warm model loading with load timing, managed reusable Hunyuan3D-Paint pipeline, per-stage timing and GPU-memory performance records, Blender bridge `ensure_bridge`/`health_check` and automated `process_mesh_in_blender` workflow, allowlisted `cleanup_mesh` action, headless-safe Cycles preview render, texture-preserving FBX/OBJ export, FBX export through Blender, seven-tab Studio navigation, and removal of character/Humanoit/Kimodo modules and character-motion API routes.
+
+CPU verification: `pytest tests/` — 106 passed (includes new tests for profiles, performance records, Blender cleanup/export validation, the Blender processing workflow with a mocked bridge, FBX routing, and API profile/health endpoints). The previously failing terrain export test now passes after the Pillow 16-bit PNG fix.
+
+Not yet verified at runtime: real Hunyuan3D-2.1 GPU inference with the new profiles/profiles timings, live Blender 5.1.1 bridge execution and preview rendering on Kaggle, FBX export fidelity in an external application, and the reorganized Studio in a live browser session.

@@ -1,6 +1,6 @@
 # RED AI CORE
 
-**RED AI** is a modular AI-powered 3D creation, mesh processing, PBR material generation, character animation, and Blender 5.1 automation platform. It exports standard GLB/FBX/OBJ/STL files for manual import into other applications.
+**RED AI** is a modular AI-powered 3D creation, mesh processing, PBR material generation, and Blender 5.1 automation platform. It focuses on general 3D creation and exports standard GLB/FBX/OBJ/STL files for manual import into other applications.
 
 ---
 
@@ -22,14 +22,6 @@
 | **12** | Automation & Recovery | [storage/](storage/) | Atomic checkpoints, explicit SHA256-verified ZIP backups, Zip-Slip-safe restore, Kaggle temporary 20 GB disk monitoring |
 
 ---
-
-## Character and AI Motion Tools
-
-The optional Character & Motion Studio connects:
-- [Humanoit](https://github.com/azakhary/humanoit) for editable character authoring and rigged GLB export.
-- [kimodo.cpp](https://github.com/localai-org/kimodo.cpp) for text-prompted human/robot skeleton motion.
-
-RED AI can inspect configured installations, explicitly launch the local editors, import a Humanoit rigged GLB into the asset library, and import/retarget a Kimodo skeleton-animation GLB onto a Humanoit skin hierarchy. The retargeted clip is registered in RED AI's animation engine; final skinned GLB/FBX baking still uses the existing Blender export stage. Setup, model downloads and motion generation are user-initiated. See [Character & Motion Integration](docs/CHARACTER_AND_MOTION_INTEGRATION.md).
 
 ## Current Build Status
 
