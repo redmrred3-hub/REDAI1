@@ -6,7 +6,6 @@ on:
     branches: [main]
     paths:
       - "engines/terrain/**"
-      - "engines/animation/**"
       - "engines/geometry/**"
       - "engines/texture/**"
       - "exports/**"
@@ -47,11 +46,14 @@ jobs:
           - tests/test_engines_3d.py
           - tests/test_intelligence.py
           - tests/test_terrain_engine.py
-          - tests/test_animation_engine.py
-          - tests/test_blender_and_unreal.py
+          - tests/test_blender_integration.py
           - tests/test_browser_interface.py
           - tests/test_full_integration.py
+          - tests/test_geometry_pieces.py
+          - tests/test_improvements.py
           - tests/test_library_and_recovery.py
+          - tests/test_planner_requests.py
+          - tests/test_presets.py
           - tests/test_runtime_launchers.py
     name: CPU regression (${{matrix.test_file}})
     steps:

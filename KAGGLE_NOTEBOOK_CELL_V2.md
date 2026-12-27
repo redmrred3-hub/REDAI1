@@ -4,8 +4,8 @@
 # ─── RED AI CORE — Kaggle Launcher (v2: Auto-Discover) ───
 import subprocess, sys, os, threading, time
 
-REPO_URL = "https://github.com/redmrred3-hub/REDAI.git"
-REPO_DIR = "/kaggle/working/REDAI"
+REPO_URL = "https://github.com/redmrred3-hub/REDAI1.git"
+REPO_DIR = "/kaggle/working/REDAI1"
 
 # 1. Clone / update repo
 print("📥 Cloning/updating repo...")
@@ -114,9 +114,9 @@ except KeyboardInterrupt:
 
 The output will show:
 ```
-📁 Project root: /kaggle/working/REDAI/RED-AI-CORE-main   (or similar)
+📁 Project root: /kaggle/working/REDAI1/RED-AI-CORE-main   (or similar)
 📂 Contents: ['core', 'engines', 'browser', 'blender', ...]
-📦 Installing from: /kaggle/working/REDAI/RED-AI-CORE-main/requirements-kaggle.txt
+📦 Installing from: /kaggle/working/REDAI1/RED-AI-CORE-main/requirements-kaggle.txt
 🔗 Linked dataset items: ['Hunyuan3D-2.1', 'hunyuan3d-dit-v2-1', 'hy3dpaint']
 === RED AI HEALTH CHECK ===
 Env: kaggle | GPU: Tesla T4 (CUDA: True) | VRAM: 14.56GB

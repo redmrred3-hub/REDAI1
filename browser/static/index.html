@@ -407,13 +407,13 @@
               <button type="button" class="chip-btn" data-bl-prompt="Open Blender and import this model">Import Active GLB</button>
               <button type="button" class="chip-btn" data-bl-prompt="Cut 3 vents on front with boxcutter, hard ops bevel width 0.02, unwrap UVs">HOps + BoxCutter</button>
               <button type="button" class="chip-btn" data-bl-prompt="Unwrap UVs, bake AO and normal textures 1024px">Bake AO + Normal</button>
-              <button type="button" class="chip-btn" data-bl-prompt="Add biped rig armature, animate turntable 120 frames, add camera and studio lighting">Rig + Turntable</button>
-              <button type="button" class="chip-btn" data-bl-prompt="Add biped rig armature, animate wave 72 frames, bake animation">Wave + Bake Anim</button>
+              <button type="button" class="chip-btn" data-bl-prompt="Clean the mesh, unwrap UVs, add studio lighting and a camera, render a preview PNG">Clean + UV + Preview</button>
+              <button type="button" class="chip-btn" data-bl-prompt="Bake AO and normal maps 1024px">Bake AO + Normal</button>
               <button type="button" class="chip-btn" data-bl-prompt="Add camera and cyber neon lighting, render preview">Render Preview</button>
               <button type="button" class="chip-btn" data-bl-prompt="Export this asset as FBX">Export .FBX</button>
             </div>
             <label>Blender Instruction</label>
-            <textarea id="blenderPrompt" rows="3" placeholder="Rig armature + animate turntable 120 frames / Bake AO + Normal / HOps bevel / Export FBX"></textarea>
+            <textarea id="blenderPrompt" rows="3" placeholder="Clean mesh + unwrap UVs / Bake AO + Normal / HOps bevel / Export FBX"></textarea>
             <div class="row-actions">
               <button class="btn-secondary" id="btnBlenderPlan">Translate Plan</button>
               <button class="btn-primary" id="btnBlenderExec">Execute / Export Bundle</button>

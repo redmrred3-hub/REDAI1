@@ -8,7 +8,7 @@ The standard Kaggle bootstrap installs Blender automatically after repository/Hu
 
 ```bash
 %cd /kaggle/working/REDAI1
-!git pull --ff-only origin main
+!git pull --ff-only origin new-things
 !python scripts/kaggle_bootstrap.py --install-deps
 ```
 

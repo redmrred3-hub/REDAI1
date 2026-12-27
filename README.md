@@ -39,7 +39,7 @@ subprocess.run([
     "import urllib.request; print('Python ready')"
 ], check=True)
 PY
-!git clone --branch main https://github.com/redmrred3-hub/REDAI1.git /kaggle/working/REDAI1
+!git clone --branch new-things https://github.com/redmrred3-hub/REDAI1.git /kaggle/working/REDAI1
 %cd /kaggle/working/REDAI1
 !python scripts/kaggle_preflight.py
 ```
