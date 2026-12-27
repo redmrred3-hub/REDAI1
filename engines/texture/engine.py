@@ -55,6 +55,53 @@ class MaterialTextureEngine:
     def __init__(self, core: Any):
         self.core = core
         self.task_manager = core.tasks
+        self._register_paint_model()
+
+    PAINT_MODEL_NAME = "hunyuan3d_paint"
+
+    def _register_paint_model(self) -> None:
+        """Register Hunyuan3D-Paint as a managed model so it is built once and staged like the shape DiT."""
+        min_vram = float(self.core.config.get("gpu.min_paint_vram_gb", 15.5))
+        self.core.models.register(
+            name=self.PAINT_MODEL_NAME,
+            stage="texture",
+            loader=self._build_paint_pipeline,
+            unloader=self._drop_paint_pipeline,
+            min_vram_gb=min_vram,
+            metadata={"backbone": "Hunyuan3D-Paint"},
+        )
+
+    def _build_paint_pipeline(self) -> Any:
+        ds = self.core.config.dataset_paths()
+        repo = ds["hunyuan_repo"]
+        paint_root = repo / "hy3dpaint"
+        for p in (repo, paint_root):
+            if str(p) not in sys.path:
+                sys.path.insert(0, str(p))
+
+        # Keep imports, configuration and construction inside the load so
+        # extension imports and constructors that allocate CUDA state are
+        # covered by the caller's failure cleanup.
+        try:
+            from torchvision_fix import apply_fix
+
+            apply_fix()
+        except Exception:
+            pass
+
+        from hy3dpaint.textureGenPipeline import Hunyuan3DPaintConfig, Hunyuan3DPaintPipeline
+
+        max_views = max(2, min(16, int(self.core.config.get("texture.paint_max_num_view", 6))))
+        resolution = max(128, min(1024, int(self.core.config.get("texture.paint_resolution", 512))))
+        conf = Hunyuan3DPaintConfig(max_num_view=max_views, resolution=resolution)
+        conf.multiview_pretrained_path = str(ds["dataset_root"])
+        conf.multiview_cfg_path = str(paint_root / "cfgs" / "hunyuan-paint-pbr.yaml")
+        conf.custom_pipeline = str(paint_root / "hunyuanpaintpbr")
+        return Hunyuan3DPaintPipeline(conf)
+
+    @staticmethod
+    def _drop_paint_pipeline(pipeline: Any) -> None:
+        del pipeline
 
     def hunyuan_paint_status(self) -> Dict[str, Any]:
         ds = self.core.config.dataset_paths()
@@ -93,34 +140,15 @@ class MaterialTextureEngine:
 
     def _run_hunyuan_paint(self, mesh_path: Path, image_path: Path, output_glb: Path) -> Dict[str, Any]:
         with self.core.models.exclusive():
-            # Unload all previously loaded GPU models (e.g. shape DiT) before loading Paint on limited VRAM
-            self.core.models.unload_all()
-            ds = self.core.config.dataset_paths()
-            repo = ds["hunyuan_repo"]
-            paint_root = repo / "hy3dpaint"
-            for p in (repo, paint_root):
-                if str(p) not in sys.path:
-                    sys.path.insert(0, str(p))
-
-            pipeline = None
+            # The managed model manager stages the GPU: other pipelines are
+            # unloaded when VRAM needs them gone, and a warm Paint pipeline is
+            # reused on repeated material requests.
             try:
-                # Keep imports, configuration and construction inside the cleanup
-                # scope: extension imports and constructors may allocate CUDA state.
-                try:
-                    from torchvision_fix import apply_fix
-
-                    apply_fix()
-                except Exception:
-                    pass
-
-                from hy3dpaint.textureGenPipeline import Hunyuan3DPaintConfig, Hunyuan3DPaintPipeline
-
-                conf = Hunyuan3DPaintConfig(max_num_view=6, resolution=512)
-                conf.multiview_pretrained_path = str(ds["dataset_root"])
-                conf.multiview_cfg_path = str(paint_root / "cfgs" / "hunyuan-paint-pbr.yaml")
-                conf.custom_pipeline = str(paint_root / "hunyuanpaintpbr")
-
-                pipeline = Hunyuan3DPaintPipeline(conf)
+                pipeline = self.core.models.acquire(self.PAINT_MODEL_NAME, require_cuda=False)
+            except Exception:
+                self.core.models.clear_cuda_cache()
+                raise
+            try:
                 out_obj = output_glb.with_suffix(".obj")
                 pipeline(mesh_path=str(mesh_path), image_path=str(image_path), output_mesh_path=str(out_obj), save_glb=True)
                 final_glb = out_obj.with_suffix(".glb")
@@ -129,8 +157,6 @@ class MaterialTextureEngine:
                 if not output_glb.is_file() or output_glb.stat().st_size <= 0:
                     raise RuntimeError("Hunyuan3D-Paint completed without producing a non-empty GLB output.")
             finally:
-                if pipeline is not None:
-                    del pipeline
                 self.core.models.clear_cuda_cache()
 
             return {

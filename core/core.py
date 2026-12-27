@@ -45,6 +45,8 @@ class RedAICore:
             hardware_monitor=self.hardware,
             staged_execution=bool(self.config.get("gpu.staged_execution", True)),
             clear_cache_between_stages=bool(self.config.get("gpu.clear_cache_between_stages", True)),
+            keep_warm=bool(self.config.get("gpu.keep_models_warm", False)),
+            keep_warm_reserve_gb=float(self.config.get("gpu.keep_models_warm_reserve_gb", 0.5)),
         )
         self.tasks = TaskManager()
         self.recovery = RecoveryManager(self.models)

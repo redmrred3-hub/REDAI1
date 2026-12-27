@@ -16,6 +16,7 @@ if str(ROOT) not in sys.path:
 
 import gradio as gr
 from core import RedAIError, get_core
+from core.presets import available_presets
 from engines.texture.pbr_generator import MATERIAL_PRESETS
 
 RED_AI_LOGO = """
@@ -247,6 +248,18 @@ def _make_asset_download_bundle(asset_path: str | Path) -> str:
 
 def build_gradio_interface():
     core = get_core()
+    preset_values = available_presets(core)
+    preset_labels = {name.capitalize(): values for name, values in preset_values.items()}
+    default_preset_label = "Balanced" if "Balanced" in preset_labels else next(iter(preset_labels))
+
+    def _apply_speed_preset(label: str):
+        values = preset_labels.get(label or "", preset_values.get("balanced", {}))
+        return (
+            gr.update(value=int(values.get("steps", core.config.get("generation.default_steps", 20)))),
+            gr.update(value=int(values.get("octree_resolution", core.config.get("generation.default_octree_resolution", 192)))),
+            gr.update(value=int(values.get("texture_resolution", 1024))),
+        )
+
     def _file_box(label: str, height: Optional[int] = None, interactive: bool = True):
         kw: Dict[str, Any] = {"label": label, "interactive": interactive}
         if height is not None and "height" in inspect.signature(gr.File.__init__).parameters:
@@ -405,6 +418,7 @@ def build_gradio_interface():
                     ("Pipeline", res.get("pipeline", "text_to_3d")),
                     ("Mode", f"Neural {res.get('text_to_image_model') or 'T2I'} -> Hunyuan3D" if res.get("neural_generation") else f"Parametric {res.get('archetype', 'fallback')}"),
                     ("Verts / Faces", f"{geo.get('vertices', '-')} / {geo.get('faces', '-')}"),
+                    ("Time", f"{res.get('duration_sec', '-')} s"),
                     ("Library", record["asset_id"]),
                 ],
                 note=(res.get("enhanced_prompt") or res.get("message", "")) + (f" | {warnings}" if warnings else ""),
@@ -448,6 +462,7 @@ def build_gradio_interface():
                     ("Engine", res.get("engine")),
                     ("Color", res.get("color_mode")),
                     ("Verts / Faces", f"{geo.get('vertices', '-')} / {geo.get('faces', '-')}"),
+                    ("Time", f"{res.get('duration_sec', '-')} s"),
                     ("Library", record["asset_id"]),
                 ],
                 note=(res.get("message", "") + (f" | {warnings}" if warnings else "")),
@@ -837,6 +852,7 @@ def build_gradio_interface():
                     with gr.Column(scale=1):
                         t_prompt = gr.Textbox(label="Prompt", placeholder="Describe the 3D model you want to create")
                         t_style = gr.Textbox(label="Style", value="realistic")
+                        t_preset = gr.Dropdown(choices=list(preset_labels), value=default_preset_label, label="Speed / detail preset")
                         with gr.Row():
                             t_steps = gr.Slider(10, 50, value=int(core.config.get("generation.default_steps", 20)), step=5, label="3D Steps")
                             t_seed = gr.Number(value=1234, label="Seed")
@@ -848,6 +864,7 @@ def build_gradio_interface():
                             t_pbr = gr.Checkbox(value=True, label="Generate PBR maps + apply in Blender when local bridge is connected")
                             t_mat_preset = gr.Dropdown(choices=list(MATERIAL_PRESETS.keys()), value="military_armor", label="Material preset")
                             t_tex_res = gr.Radio([512, 1024, 2048], value=1024, label="Texture resolution")
+                        t_preset.change(_apply_speed_preset, inputs=[t_preset], outputs=[t_steps, t_octree, t_tex_res], queue=False)
                         t_btn = gr.Button("Generate 3D", variant="primary")
                         t_ref_img = gr.Image(label="Generated Concept Image", interactive=False, height=160)
                         t_card = gr.HTML()
@@ -864,6 +881,7 @@ def build_gradio_interface():
                 with gr.Row():
                     with gr.Column(scale=1):
                         i_img = gr.Image(label="Reference Image", type="filepath", height=230)
+                        i_preset = gr.Dropdown(choices=list(preset_labels), value=default_preset_label, label="Speed / detail preset")
                         with gr.Row():
                             i_steps = gr.Slider(10, 50, value=int(core.config.get("generation.default_steps", 20)), step=5, label="3D Steps")
                             i_cfg = gr.Slider(1.0, 8.0, value=5.0, step=0.5, label="Guidance")
@@ -876,6 +894,7 @@ def build_gradio_interface():
                             i_pbr = gr.Checkbox(value=True, label="Generate PBR material maps")
                             i_mat_preset = gr.Dropdown(choices=list(MATERIAL_PRESETS.keys()), value="military_armor", label="Material preset")
                             i_tex_res = gr.Radio([512, 1024, 2048], value=1024, label="Texture resolution")
+                        i_preset.change(_apply_speed_preset, inputs=[i_preset], outputs=[i_steps, i_oct, i_tex_res], queue=False)
                         i_btn = gr.Button("Generate 3D", variant="primary")
                         i_card = gr.HTML()
                         i_dl = _file_box("Download Model + Textures Bundle", height=90, interactive=False)
