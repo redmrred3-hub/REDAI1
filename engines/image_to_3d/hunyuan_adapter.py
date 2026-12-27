@@ -11,7 +11,7 @@ from typing import Any, Dict, Optional
 
 from PIL import Image, ImageFilter
 
-from core.performance import performance_summary, reset_gpu_peak
+from core.performance import performance_summary, record_performance, reset_gpu_peak
 from core.presets import normalize_profile_name, resolve_profile
 
 from core.exceptions import DatasetMissingError, DependencyError, GenerationError, GPUConstraintError, ModelLoadError
@@ -624,6 +624,7 @@ class HunyuanImageTo3DEngine:
             },
         )
         self.core.logs.record_event("image_to_3d", "generate", "ok", {"asset_id": asset_record["asset_id"], "mesh": str(final_path)})
+        record_performance(self.core, "image_to_3d", performance)
 
         return {
             "asset_id": asset_record["asset_id"],

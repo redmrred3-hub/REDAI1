@@ -163,18 +163,6 @@ browser:
   share: false  # Set true for public Gradio tunnel
   mount_gradio: true
 
-# ─── Stage 7b: Animation System (NEW) ─────────────────────────────────
-animation:
-  default_fps: 30
-  default_duration: 1.0
-  enable_auto_rig: true
-  enable_procedural_animations: true
-  default_rig_preset: biped_simple
-  enable_animation_baking: true
-  enable_animation_retargeting: true
-  enable_layers: true
-  max_layers: 8
-
 # ─── Stage 7c: Terrain System (NEW) ───────────────────────────────────
 terrain:
   enable_terrain_generation: true
@@ -206,11 +194,8 @@ optimization:
 
 # ─── Stage 8: Blender Bridge ──────────────────────────────────────────
 blender:
-  enable_auto_rig: true
-  enable_animation_layers: true
   enable_terrain_creation: true
   enable_optimization: true
-  default_preset: biped_simple
   headless_mode: true
   auto_install_in_kaggle: true
   target_version: "5.1.1"
@@ -219,21 +204,6 @@ blender:
   port: 9876
   command_timeout_sec: 300.0
   auto_launch_headless: true
-
-  # Auto-rig presets
-  rig_presets:
-    biped_simple:
-      bone_count: 24
-      has_ik_chains: true
-      has_skinning: true
-    quadruped:
-      bone_count: 28
-      has_ik_chains: true
-      has_skinning: true
-    mechanical:
-      bone_count: 14
-      has_ik_chains: false
-      has_skinning: false
 
 # ─── Stage 9: Blender Controller ──────────────────────────────────────
 controller:
@@ -257,26 +227,7 @@ storage:
   recovery_enabled: true
 
 # ─── External Libraries ──────────────────────────────────────────────
-humanoit:
-  enabled: true
-  repository_path: ""
-  editor_url: http://127.0.0.1:5848/editor
-  port: 5848
-
-integrations:
-  kimodo_cpp:
-    enabled: true
-    repository_path: ""
-    models_path: ""
-    port: 8094
-
 external:
-  # ozz-animation integration
-  ozz_animation:
-    enabled: false
-    bind_dir: /opt/ozz
-    python_bindings: false
-
   # meshoptimizer integration
   meshoptimizer:
     enabled: true

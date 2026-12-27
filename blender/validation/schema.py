@@ -13,8 +13,6 @@ ALLOWED_PROP_TYPES: Set[str] = {"barrel", "crate", "pillar", "pedestal", "archwa
 ALLOWED_MODIFIERS: Set[str] = {"subdivide", "bevel", "decimate", "smooth", "solidify", "remesh", "shade_smooth"}
 ALLOWED_UV_MODES: Set[str] = {"smart_project", "cube_project", "lightmap_pack"}
 ALLOWED_LIGHT_MODES: Set[str] = {"studio_3point", "sun_sky", "cyber_neon", "area", "low_key", "high_key", "cinematic"}
-ALLOWED_RIG_PRESETS: Set[str] = {"spine_chain", "biped_simple", "turret_rig", "mech_limb", "single_bone"}
-ALLOWED_ANIM_PRESETS: Set[str] = {"turntable", "hover", "wave", "idle_breathe", "walk_bounce", "pulse", "recoil"}
 ALLOWED_BAKE_TYPES: Set[str] = {"AO", "NORMAL", "ROUGHNESS", "DIFFUSE", "EMIT", "COMBINED"}
 ALLOWED_HOPS_OPS: Set[str] = {"sharpen", "bevel_finish", "weighted_normals", "mirror", "array", "solidify", "clean_mesh", "smart_apply"}
 ALLOWED_BC_OPS: Set[str] = {"box_cut", "circle_cut", "ngon_cut", "slice_cut", "inset_cut"}
@@ -25,7 +23,7 @@ ALLOWED_RENDER_EXTS: Set[str] = {".png", ".jpg", ".jpeg"}
 ACTION_SPECS: Dict[str, Dict[str, Any]] = {
     "ping": {"destructive": False, "description": "Check Blender bridge liveness and version."},
     "inspect_addons": {"destructive": False, "description": "List installed Blender add-ons (Hard Ops, Boxcutter, Rigify)."},
-    "inspect_scene": {"destructive": False, "description": "Return objects, poly counts, materials, animations, lights, and cameras."},
+    "inspect_scene": {"destructive": False, "description": "Return objects, poly counts, materials, lights, and cameras."},
     "undo_step": {"destructive": False, "description": "Undo 1..10 recent Blender steps."},
     "create_primitive": {"destructive": False, "description": "Create a Blender primitive mesh."},
     "build_wooden_table": {"destructive": False, "description": "Build a multi-part procedural wooden table in Blender."},
@@ -38,18 +36,15 @@ ACTION_SPECS: Dict[str, Dict[str, Any]] = {
     "boxcutter_workflow": {"destructive": False, "description": "Boxcutter boolean box/circle/ngon/slice/inset cuts with optional array & bevel."},
     "create_pbr_material": {"destructive": False, "description": "Create a Principled BSDF material compatible with Blender 5.1."},
     "apply_pbr_textures": {"destructive": False, "description": "Wire generated PBR image maps into a Principled BSDF material."},
+    "apply_image_texture": {"destructive": False, "description": "Create a Principled BSDF image-texture material from a reference image and assign it."},
     "assign_material": {"destructive": False, "description": "Assign an existing material to an object."},
     "unwrap_uvs": {"destructive": False, "description": "Unwrap mesh UVs using Smart UV Project, Cube Project, or Lightmap Pack."},
     "bake_textures": {"destructive": False, "description": "Bake Cycles AO, Normal, Roughness, Diffuse, or Combined PNG maps."},
-    "create_armature": {"destructive": False, "description": "Build an armature rig fitted to object bounds with auto vertex weights."},
-    "animate_object": {"destructive": False, "description": "Keyframe turntable, hover, wave, idle, walk, pulse, or recoil animation."},
-    "apply_animation_clip": {"destructive": False, "description": "Apply validated per-bone transform tracks to an armature action."},
-    "bake_animation": {"destructive": False, "description": "Bake object or armature animation into clean Action keyframes for GLB/FBX export."},
     "setup_camera": {"destructive": False, "description": "Add or configure a scene camera."},
     "setup_lighting": {"destructive": False, "description": "Create studio, sun/sky, or cyber-neon lighting rigs."},
     "render_preview": {"destructive": False, "description": "Render an EEVEE/Cycles PNG preview of the scene."},
     "organize_scene": {"destructive": False, "description": "Organize collections, apply transforms, and rename objects."},
-    "export_asset": {"destructive": False, "description": "Export selected or active assets (with animations) to FBX, GLB, OBJ, or STL."},
+    "export_asset": {"destructive": False, "description": "Export selected or active assets to FBX, GLB, OBJ, or STL."},
     "delete_object": {"destructive": True, "description": "Delete a specific object (requires explicit confirmation)."},
     "clear_scene": {"destructive": True, "description": "Remove all objects in the scene (requires explicit confirmation)."},
 }
@@ -250,6 +245,40 @@ def validate_blender_operation(
         params["maps"] = clean_maps
         params["material_name"] = str(params.get("material_name", "")).strip()
 
+    elif action == "apply_image_texture":
+        object_name = str(params.get("object_name", "")).strip()
+        if not object_name:
+            raise ValidationError("apply_image_texture requires object_name.", code="MISSING_OBJECT")
+        image = params.get("image")
+        allowed_exts = {".png", ".jpg", ".jpeg", ".webp"}
+        if isinstance(image, dict):
+            if not image.get("data_base64"):
+                raise ValidationError("apply_image_texture image transfer requires data_base64.", code="MISSING_TEXTURE_IMAGE")
+            filename = Path(str(image.get("filename") or "reference.png")).name
+            if Path(filename).suffix.lower() not in allowed_exts:
+                raise ValidationError("Reference texture image must be PNG, JPG, JPEG, or WEBP.", code="INVALID_TEXTURE_IMAGE")
+            params["image"] = {"filename": filename, "data_base64": str(image["data_base64"])}
+        elif image:
+            image_path = Path(str(image)).resolve()
+            if image_path.suffix.lower() not in allowed_exts or not image_path.is_file():
+                raise ValidationError("Reference texture image must be an existing PNG, JPG, JPEG, or WEBP file.", code="INVALID_TEXTURE_IMAGE")
+            if allowed_roots:
+                roots = [Path(root).resolve() for root in allowed_roots]
+                if not any(_is_within(image_path, root) for root in roots):
+                    raise SecurityError(f"Reference texture image outside allowed roots: {image_path}", code="PATH_TRAVERSAL_BLOCKED")
+            params["image"] = str(image_path)
+        else:
+            raise ValidationError("apply_image_texture requires an image path or transfer payload.", code="MISSING_TEXTURE_IMAGE")
+        params["object_name"] = object_name
+        params["material_name"] = str(params.get("material_name", "")).strip()
+        projection = str(params.get("projection", "uv")).lower()
+        params["projection"] = projection if projection in {"uv", "box"} else "uv"
+        if "roughness" in params:
+            value = float(params["roughness"])
+            if not math.isfinite(value) or not (0.0 <= value <= 1.0):
+                raise ValidationError("apply_image_texture roughness must be between 0.0 and 1.0.", code="INVALID_PARAM")
+            params["roughness"] = value
+
     elif action == "unwrap_uvs":
         mode = str(params.get("mode", "smart_project")).lower()
         if mode not in ALLOWED_UV_MODES:
@@ -311,174 +340,6 @@ def validate_blender_operation(
             if not object_name or len(object_name) > 128:
                 raise ValidationError("export_asset object_name must be 1..128 characters.", code="INVALID_PARAM")
             params["object_name"] = object_name
-
-    elif action == "create_armature":
-        preset = str(params.get("preset", "spine_chain")).lower()
-        custom_bones = params.get("bone_definitions")
-        if custom_bones is not None:
-            if not isinstance(custom_bones, list) or not (1 <= len(custom_bones) <= 128):
-                raise ValidationError("Custom rigs require 1..128 bone definitions.", code="INVALID_RIG_BONES")
-            seen = set()
-            clean_bones = []
-            for bone in custom_bones:
-                if not isinstance(bone, dict):
-                    raise ValidationError("Each custom bone must be an object.", code="INVALID_RIG_BONE")
-                name = str(bone.get("name", "")).strip()
-                parent = bone.get("parent")
-                head = [float(v) for v in bone.get("head", bone.get("pos", []))]
-                tail = [float(v) for v in bone.get("tail", [])]
-                if not name or len(name) > 64 or name in seen:
-                    raise ValidationError("Custom bone names must be unique, non-empty, and at most 64 characters.", code="INVALID_RIG_BONE_NAME")
-                if len(head) != 3 or len(tail) != 3 or any(not (-10000.0 <= v <= 10000.0) for v in head + tail):
-                    raise ValidationError(f"Custom bone '{name}' needs bounded 3D head and tail coordinates.", code="INVALID_RIG_BONE_COORDS")
-                if sum((head[i] - tail[i]) ** 2 for i in range(3)) < 1e-10:
-                    raise ValidationError(f"Custom bone '{name}' has zero length.", code="INVALID_RIG_BONE_LENGTH")
-                seen.add(name)
-                clean_bones.append({"name": name, "parent": str(parent) if parent else None, "head": head, "tail": tail})
-            names = {b["name"] for b in clean_bones}
-            if any(b["parent"] and b["parent"] not in names for b in clean_bones):
-                raise ValidationError("Every custom bone parent must reference another defined bone.", code="INVALID_RIG_PARENT")
-            if any(b["parent"] == b["name"] for b in clean_bones):
-                raise ValidationError("A custom bone cannot parent itself.", code="INVALID_RIG_PARENT")
-            parents = {b["name"]: b["parent"] for b in clean_bones}
-            for bone_name in parents:
-                visited = set()
-                cursor = bone_name
-                while cursor is not None:
-                    if cursor in visited:
-                        raise ValidationError("Custom rig hierarchy cannot contain parent cycles.", code="INVALID_RIG_CYCLE")
-                    visited.add(cursor)
-                    cursor = parents.get(cursor)
-            params["bone_definitions"] = clean_bones
-            preset = "custom"
-        elif preset not in ALLOWED_RIG_PRESETS:
-            raise ValidationError(f"Unsupported rig preset '{preset}'.", code="INVALID_RIG_PRESET")
-        params["preset"] = preset
-        params["bones_count"] = max(1, min(16, int(params.get("bones_count", 3))))
-        bind = str(params.get("bind_weights", "AUTOMATIC")).upper()
-        if bind not in {"AUTOMATIC", "ENVELOPE", "NONE"}:
-            bind = "AUTOMATIC"
-        params["bind_weights"] = bind
-        raw_weights = params.get("weights_path")
-        if raw_weights:
-            weights_path = Path(str(raw_weights)).resolve()
-            if weights_path.suffix.lower() != ".npz" or not weights_path.is_file():
-                raise ValidationError("Custom skinning weights must reference an existing .npz file.", code="INVALID_SKINNING_FILE")
-            if weights_path.stat().st_size > 256 * 1024 * 1024:
-                raise ValidationError("Skinned weight bundle exceeds the 256 MiB limit.", code="SKINNING_FILE_TOO_LARGE")
-            if allowed_roots:
-                roots = [Path(root).resolve() for root in allowed_roots]
-                if not any(_is_within(weights_path, root) for root in roots):
-                    raise SecurityError("Skinning weight bundle is outside approved workspace/export roots.", code="PATH_TRAVERSAL_BLOCKED")
-            params["weights_path"] = str(weights_path)
-            params["bind_weights"] = "NONE"
-
-    elif action == "apply_animation_clip":
-        target = str(params.get("target", params.get("object_name", ""))).strip()
-        if not target or len(target) > 128:
-            raise ValidationError(
-                "Animation clips require an explicit armature target name.",
-                code="ANIMATION_TARGET_REQUIRED",
-            )
-        params["target"] = target
-        raw_tracks = params.get("tracks")
-        if not isinstance(raw_tracks, dict) or not (1 <= len(raw_tracks) <= 128):
-            raise ValidationError("Animation clips require 1..128 named bone tracks.", code="INVALID_ANIMATION_TRACKS")
-        clean_tracks = {}
-        total_samples = 0
-        expected_sample_count = None
-        for raw_name, raw_frames in raw_tracks.items():
-            bone_name = str(raw_name).strip()
-            if not bone_name or len(bone_name) > 64 or not isinstance(raw_frames, list) or not raw_frames:
-                raise ValidationError("Each animation track needs a bone name and frame list.", code="INVALID_ANIMATION_TRACK")
-            if bone_name in clean_tracks:
-                raise ValidationError(
-                    f"Animation clip contains duplicate normalized bone track '{bone_name}'.",
-                    code="DUPLICATE_ANIMATION_TRACK",
-                )
-            if expected_sample_count is None:
-                expected_sample_count = len(raw_frames)
-            elif len(raw_frames) != expected_sample_count:
-                raise ValidationError(
-                    "All animation tracks must contain the same number of synchronized samples.",
-                    code="ANIMATION_TRACK_LENGTH_MISMATCH",
-                )
-            if len(raw_frames) > 2000:
-                raise ValidationError("An animation track cannot exceed 2000 frames.", code="ANIMATION_TOO_LONG")
-            clean_frames = []
-            for frame_values in raw_frames:
-                if not isinstance(frame_values, (list, tuple)) or len(frame_values) != 7:
-                    raise ValidationError("Animation samples must contain position XYZ and quaternion XYZW.", code="INVALID_ANIMATION_SAMPLE")
-                try:
-                    values = [float(value) for value in frame_values]
-                except (TypeError, ValueError, OverflowError) as exc:
-                    raise ValidationError(
-                        "Animation samples must contain numeric position and quaternion values.",
-                        code="INVALID_ANIMATION_SAMPLE",
-                    ) from exc
-                if any(not math.isfinite(value) or abs(value) > 100000.0 for value in values):
-                    raise ValidationError("Animation samples must be finite and bounded.", code="INVALID_ANIMATION_SAMPLE")
-                norm = math.sqrt(sum(value * value for value in values[3:]))
-                if norm <= 1e-8:
-                    raise ValidationError("Animation samples cannot contain a zero quaternion.", code="INVALID_ANIMATION_QUATERNION")
-                values[3:] = [value / norm for value in values[3:]]
-                clean_frames.append(values)
-            total_samples += len(clean_frames)
-            clean_tracks[bone_name] = clean_frames
-        if total_samples > 100000:
-            raise ValidationError("Animation clip exceeds 100,000 total bone samples.", code="ANIMATION_TOO_LARGE")
-        params["tracks"] = clean_tracks
-        params["action_name"] = str(params.get("action_name", "RED_AI_Animation")).strip()[:64] or "RED_AI_Animation"
-        try:
-            frame_start = int(params.get("frame_start", 1))
-            fps = int(params.get("fps", 24))
-        except (TypeError, ValueError, OverflowError) as exc:
-            raise ValidationError(
-                "Animation frame_start and fps must be integers.",
-                code="INVALID_ANIMATION_TIMING",
-            ) from exc
-        if not 1 <= frame_start <= 1_000_000 or not 12 <= fps <= 120:
-            raise ValidationError(
-                "Animation frame_start must be 1..1,000,000 and fps must be 12..120.",
-                code="INVALID_ANIMATION_TIMING",
-            )
-        params["frame_start"] = frame_start
-        params["fps"] = fps
-        interpolation = str(params.get("interpolation", "LINEAR")).upper()
-        if interpolation not in {"LINEAR", "BEZIER", "CONSTANT"}:
-            raise ValidationError(
-                f"Unsupported animation interpolation '{interpolation}'.",
-                code="INVALID_ANIMATION_INTERPOLATION",
-            )
-        params["interpolation"] = interpolation
-
-    elif action == "animate_object":
-        preset = str(params.get("preset", "turntable")).lower()
-        if preset not in ALLOWED_ANIM_PRESETS:
-            raise ValidationError(f"Unsupported animation preset '{preset}'.", code="INVALID_ANIM_PRESET")
-        params["preset"] = preset
-        f_start = max(1, int(params.get("frame_start", 1)))
-        f_end = max(f_start + 8, min(f_start + 1200, int(params.get("frame_end", 120))))
-        params["frame_start"] = f_start
-        params["frame_end"] = f_end
-        params["fps"] = max(12, min(120, int(params.get("fps", 24))))
-        params["axis"] = str(params.get("axis", "Z")).upper() if str(params.get("axis", "Z")).upper() in {"X", "Y", "Z"} else "Z"
-        amplitude = float(params.get("amplitude", 1.0))
-        if not math.isfinite(amplitude) or abs(amplitude) > 10.0:
-            raise ValidationError("Animation amplitude must be finite and between -10 and 10.", code="INVALID_ANIMATION_AMPLITUDE")
-        params["amplitude"] = amplitude
-        if "bone_name" in params:
-            bone_name = str(params["bone_name"]).strip()
-            if not bone_name or len(bone_name) > 64:
-                raise ValidationError("Animation bone_name must contain 1..64 characters.", code="INVALID_ANIMATION_BONE")
-            params["bone_name"] = bone_name
-
-    elif action == "bake_animation":
-        f_start = max(1, int(params.get("frame_start", 1)))
-        f_end = max(f_start + 1, min(f_start + 1200, int(params.get("frame_end", 120))))
-        params["frame_start"] = f_start
-        params["frame_end"] = f_end
-        params["clear_constraints"] = bool(params.get("clear_constraints", False))
 
     elif action == "bake_textures":
         raw_dir = params.get("output_dir")

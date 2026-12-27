@@ -185,21 +185,6 @@ def build_procedural_mesh(
             parts.append(_make_box((0.06, 0.24, 0.07), (0.0, 0.04, 0.54)))
             parts.append(_make_cylinder(0.028, 0.52, (0.0, 0.56, 0.44), rotate_x=np.pi / 2))
 
-    elif archetype == "character_mech" or any(k in lower for k in ("mech", "robot", "android", "cyborg", "bot")):
-        # Articulated bipedal mech: torso, chest core, visor head, shoulder pauldrons, arms, pelvis, dual legs/feet
-        parts.append(_make_box((0.78, 0.52, 0.68), (0.0, 0.0, 1.45)))
-        parts.append(_make_box((0.44, 0.56, 0.26), (0.0, 0.04, 1.48)))
-        parts.append(_make_box((0.36, 0.34, 0.30), (0.0, 0.02, 1.98)))
-        parts.append(_make_box((0.30, 0.22, 0.24), (0.0, 0.0, 1.00)))
-        for sx in (-0.54, 0.54):
-            parts.append(_make_box((0.34, 0.40, 0.26), (sx, 0.0, 1.68)))
-            parts.append(_make_cylinder(0.11, 0.56, (sx * 1.06, 0.0, 1.28)))
-            parts.append(_make_box((0.18, 0.20, 0.24), (sx * 1.06, 0.08, 0.92)))
-        for sx in (-0.24, 0.24):
-            parts.append(_make_cylinder(0.14, 0.48, (sx, 0.0, 0.72)))
-            parts.append(_make_cylinder(0.12, 0.48, (sx, 0.0, 0.28)))
-            parts.append(_make_box((0.24, 0.42, 0.12), (sx, 0.08, 0.06)))
-
     elif archetype == "nature" or any(k in lower for k in ("tree", "rock", "boulder", "crystal", "pine")):
         if "tree" in lower or "pine" in lower:
             parts.append(_make_cylinder(0.18, 1.4, (0.0, 0.0, 0.70), sections=20))
@@ -740,7 +725,7 @@ class TextTo3DEngine:
                 log.debug("Auto PBR baking skipped on fallback mesh: %s", exc)
         elapsed = round(time.perf_counter() - t0, 2)
 
-        from core.performance import performance_summary
+        from core.performance import performance_summary, record_performance
         performance = performance_summary(
             elapsed,
             {"total_seconds": elapsed},
@@ -784,6 +769,7 @@ class TextTo3DEngine:
             },
         )
         self.core.logs.record_event("text_to_3d", "generate_fallback", "ok", {"asset_id": asset_record["asset_id"]})
+        record_performance(self.core, "text_to_3d", performance)
 
         return {
             "asset_id": asset_record["asset_id"],

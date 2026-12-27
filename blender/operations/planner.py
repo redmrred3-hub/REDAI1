@@ -30,10 +30,6 @@ _STAGE_RANK = {
     "create_pbr_material": 50,
     "assign_material": 60,
     "bake_textures": 70,
-    "create_armature": 75,
-    "animate_object": 80,
-    "apply_animation_clip": 81,
-    "bake_animation": 85,
     "organize_scene": 88,
     "setup_lighting": 90,
     "setup_camera": 92,
@@ -363,25 +359,14 @@ class DependencyResolver:
             if act == "assign_material" and "create_pbr_material" in last_by_action:
                 deps.append(last_by_action["create_pbr_material"])
             for build_act in ("build_wooden_table", "build_procedural_prop", "create_primitive", "import_asset"):
-                if act in {"transform_object", "modify_geometry", "unwrap_uvs", "assign_material", "bake_textures", "create_armature"} and build_act in last_by_action:
+                if act in {"transform_object", "modify_geometry", "unwrap_uvs", "assign_material", "bake_textures", "cleanup_mesh"} and build_act in last_by_action:
                     if last_by_action[build_act] not in deps:
                         deps.append(last_by_action[build_act])
             if act == "bake_textures" and "unwrap_uvs" in last_by_action:
                 deps.append(last_by_action["unwrap_uvs"])
-            if act == "animate_object" and "create_armature" in last_by_action:
-                deps.append(last_by_action["create_armature"])
-            if act == "apply_animation_clip" and "create_armature" in last_by_action:
-                deps.append(last_by_action["create_armature"])
-            if act == "bake_animation":
-                for animation_act in ("animate_object", "apply_animation_clip"):
-                    if animation_act in last_by_action:
-                        deps.append(last_by_action[animation_act])
-                if "create_armature" in last_by_action and last_by_action["create_armature"] not in deps:
-                    deps.append(last_by_action["create_armature"])
             if act == "export_asset":
-                for animation_act in ("apply_animation_clip", "bake_animation"):
-                    if animation_act in last_by_action and last_by_action[animation_act] not in deps:
-                        deps.append(last_by_action[animation_act])
+                if "cleanup_mesh" in last_by_action and last_by_action["cleanup_mesh"] not in deps:
+                    deps.append(last_by_action["cleanup_mesh"])
             if act == "render_preview":
                 for req in ("setup_camera", "setup_lighting"):
                     if req in last_by_action:
@@ -682,7 +667,7 @@ class TaskPlanningEngine:
         if parsed.wants_organize and parsed.asset_type != "gaming_desk":
             raw_steps.append({"action": "organize_scene", "params": {"collection": "RED_AI_Assets", "move_meshes": True}, "effect": "Organize scene meshes into RED_AI_Assets"})
 
-        # 10. Cycles Texture Baking, Rigging & Animation
+        # 10. Cycles Texture Baking
         if parsed.wants_bake and obj_name:
             bake_dir = self.core.config.path("exports_dir") / "Baked"
             bake_dir.mkdir(parents=True, exist_ok=True)
@@ -693,33 +678,6 @@ class TaskPlanningEngine:
                 "params": {"target": obj_name, "output_dir": str(bake_dir), "bake_types": parsed.bake_types or ["AO", "NORMAL"], "resolution": parsed.texture_resolution, "samples": 32, "wire_material": True},
                 "effect": f"Bake Cycles maps ({', '.join(parsed.bake_types or ['AO', 'NORMAL'])}) for {obj_name}",
             })
-
-        anim_target = obj_name
-        if parsed.wants_rig and obj_name:
-            arm_name = f"{obj_name}_Rig"
-            raw_steps.append({"action": "create_armature", "params": {"target": obj_name, "name": arm_name, "preset": parsed.rig_preset, "bind_weights": "AUTOMATIC"}, "effect": f"Create {parsed.rig_preset} rig '{arm_name}'"})
-            if parsed.animation_type in {"wave", "walk_bounce", "idle_breathe"}:
-                anim_target = arm_name
-        if parsed.wants_animation and anim_target:
-            animation_params = {
-                "target": anim_target,
-                "preset": parsed.animation_type,
-                "frame_start": 1,
-                "frame_end": parsed.animation_frames,
-                "fps": parsed.animation_fps,
-            }
-            # The default biped rig has an explicit left-arm bone. Bind a wave
-            # to that bone instead of relying on the bridge's last-bone fallback.
-            if parsed.wants_rig and parsed.rig_preset == "biped_simple" and parsed.animation_type == "wave":
-                animation_params["bone_name"] = "Arm.L"
-            raw_steps.append({
-                "action": "animate_object",
-                "params": animation_params,
-                "effect": f"Animate {anim_target} ({parsed.animation_type}, {parsed.animation_frames} frames)",
-            })
-        exporting = bool(parsed.export_format) and "export" not in parsed.exclusions
-        if (parsed.wants_bake_animation or (parsed.wants_animation and exporting)) and anim_target:
-            raw_steps.append({"action": "bake_animation", "params": {"target": anim_target, "frame_start": 1, "frame_end": parsed.animation_frames}, "effect": f"Bake keyframes for {anim_target}"})
 
         # 11. Camera, Lighting & Preview Render
         if parsed.camera_spec and "camera" not in parsed.exclusions:

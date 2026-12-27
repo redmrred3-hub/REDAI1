@@ -10,7 +10,6 @@ This report separates implemented subsystems, automated CPU verification, and ru
 - **Geometry and PBR:** `engines/geometry/`, `engines/texture/` — mesh validation/repair, UV generation, decimation, PBR maps, image-color projection, AO/curvature guides and GLB packing.
 - **Studio/API:** `browser/` — classic light Gradio Studio, FastAPI routes, asynchronous jobs and GLB preview support.
 - **Terrain:** `engines/terrain/` — Z-up LOD meshes, biome masks/textures, collision surfaces, deterministic vegetation instances and export manifests.
-- **Rigging/animation:** `engines/animation/` — CPU skeleton and weight bundles, animation evaluation, procedural clips, retargeting and preview manifests.
 - **Blender preparation:** `blender/` — allowlisted operation planning, bridge client/server and execution validation.
 - **Library/recovery:** `model_library/`, `storage/` — asset catalog, history, checkpoints and verified backup/restore.
 
@@ -26,8 +25,7 @@ GitHub Actions run **51724202052** completed successfully on Python 3.11.
 | `tests/test_engines_3d.py` | 16 |
 | `tests/test_intelligence.py` | 3 |
 | `tests/test_terrain_engine.py` | 7 |
-| `tests/test_animation_engine.py` | 11 |
-| `tests/test_blender_integration.py` | Blender operations, rigging, animation and export |
+| `tests/test_blender_integration.py` | Blender operations, baking, planning and export |
 | `tests/test_browser_interface.py` | 2 |
 | `tests/test_runtime_launchers.py` | 3 |
 | `tests/test_full_integration.py` | 1 |
@@ -59,7 +57,6 @@ python scripts/kaggle_shape_smoke_test.py --image /kaggle/working/input.png
 ## 4. Blender runtime boundary
 
 - Blender operation validation and socket round-trip are verified against a mock TCP bridge server. **Live execution inside Blender 5.1.1 has not been verified.**
-- CPU skeleton hierarchies are now serialized into custom Blender armature operations; optional compressed NPZ weights are validated and assigned to Blender vertex groups. The bridge has a structured animation-clip action that creates per-bone location/quaternion keyframes in a Blender Action. The Blender export action includes animation for GLB/FBX. These paths are CPU-tested and statically validated, but still require live Blender runtime verification.
 
 ## 5. Verification summary
 
@@ -85,3 +82,9 @@ Implemented: Fast/Balanced/High Quality generation profiles, keep-warm model loa
 CPU verification: `pytest tests/` — 106 passed (includes new tests for profiles, performance records, Blender cleanup/export validation, the Blender processing workflow with a mocked bridge, FBX routing, and API profile/health endpoints). The previously failing terrain export test now passes after the Pillow 16-bit PNG fix.
 
 Not yet verified at runtime: real Hunyuan3D-2.1 GPU inference with the new profiles/profiles timings, live Blender 5.1.1 bridge execution and preview rendering on Kaggle, FBX export fidelity in an external application, and the reorganized Studio in a live browser session.
+
+## `new-things` phase 2
+
+Removed remaining character/animation/rigging code, merged pipeline options into creation tabs, added Blender reference-image texturing, verified step status reporting, VRAM-aware paint gating for the Kaggle T4 (~14.56 GB), ZIP manifest packaging with export validation, and Studio Settings performance reports.
+
+CPU verification: `pytest tests/` → 93 passed. Unverified at runtime: Kaggle GPU inference, Hunyuan3D-Paint availability on a real T4, live Blender 5.1.1 bridge execution and preview rendering, FBX/OBJ export fidelity in external tools, and the Studio UI in a live browser session.

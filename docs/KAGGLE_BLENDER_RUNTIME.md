@@ -24,7 +24,7 @@ To skip the Blender download in a bootstrap run, pass `--skip-blender-install`.
 
 - The Blender controller connects only to `127.0.0.1:9876`.
 - When a Blender operation is requested, RED AI starts Blender with `--background` and loads `blender/communication/bridge_server.py`.
-- Blender's Python API executes UV unwrap, material-node setup, PBR texture assignment, rigging, animation, baking, scene edits, and interchange export inside the Kaggle runtime.
+- Blender's Python API executes mesh cleanup, UV unwrap, material-node setup, PBR and reference-image texture assignment, baking, preview rendering, scene edits, and interchange export inside the Kaggle runtime.
 - The Hunyuan3D model generation remains a separate GPU inference stage. Blender operations run in the Kaggle runtime and may use CPU unless a compatible Blender render device is explicitly configured.
 - The Blender bridge is not exposed outside the Kaggle machine.
 

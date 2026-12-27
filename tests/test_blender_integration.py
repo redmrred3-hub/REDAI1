@@ -154,7 +154,7 @@ def test_cross_machine_kaggle_bundle_remapping(isolated_core):
     assert exc_info.value.code == "LOCAL_MESH_MISSING"
 
 
-def test_blender_animation_rigging_baking_hops_boxcutter_validation_and_planning(isolated_core, tmp_path: Path):
+def test_blender_baking_hops_boxcutter_validation_and_planning(isolated_core, tmp_path: Path):
     export_dir = isolated_core.config.path("exports_dir")
     bake_dir = export_dir / "Baked"
     render_dir = export_dir / "Renders"
@@ -163,9 +163,6 @@ def test_blender_animation_rigging_baking_hops_boxcutter_validation_and_planning
         {"action": "inspect_addons", "params": {}},
         {"action": "hardops_workflow", "params": {"target": "Chassis", "operation": "bevel_finish", "width": 0.02, "segments": 3}},
         {"action": "boxcutter_workflow", "params": {"target": "Chassis", "operation": "box_cut", "side": "front", "count": 3}},
-        {"action": "create_armature", "params": {"target": "Chassis", "preset": "biped_simple", "bind_weights": "AUTOMATIC"}},
-        {"action": "animate_object", "params": {"target": "Chassis_Rig", "preset": "wave", "frame_start": 1, "frame_end": 72, "fps": 24}},
-        {"action": "bake_animation", "params": {"target": "Chassis_Rig", "frame_start": 1, "frame_end": 72}},
         {"action": "bake_textures", "params": {"target": "Chassis", "output_dir": str(bake_dir), "bake_types": ["AO", "NORMAL"], "resolution": 512}},
         {"action": "render_preview", "params": {"filepath": str(render_dir / "prev.png"), "resolution": 512, "samples": 8}},
     ]:
@@ -175,7 +172,7 @@ def test_blender_animation_rigging_baking_hops_boxcutter_validation_and_planning
     # Compound intelligence prompt produces Blender operations and a standard FBX export
     plan = isolated_core.blender_intelligence.translate(
         "Create a crate, cut 3 vents on front with boxcutter, hard ops bevel width 0.02, "
-        "bake AO and normal textures 512px, add biped rig armature, animate turntable 96 frames, render preview, export as FBX"
+        "bake AO and normal textures 512px, render preview, export as FBX"
     )
     actions = [o["action"] for o in plan["operations"]]
     for expected in (
@@ -184,17 +181,17 @@ def test_blender_animation_rigging_baking_hops_boxcutter_validation_and_planning
         "hardops_workflow",
         "unwrap_uvs",
         "bake_textures",
-        "create_armature",
-        "animate_object",
-        "bake_animation",
         "render_preview",
         "export_asset",
     ):
         assert expected in actions, f"Missing {expected} in {actions}"
 
-    # Verify security gates reject invalid animation/bake params and out-of-root outputs
-    with pytest.raises(ValidationError):
-        validate_blender_operation({"action": "animate_object", "params": {"preset": "flying_spaghetti"}})
+    # Removed character/rig/animation actions are rejected by the allowlist
+    for removed_action in ("create_armature", "animate_object", "apply_animation_clip", "bake_animation"):
+        with pytest.raises(SecurityError):
+            validate_blender_operation({"action": removed_action, "params": {}})
+
+    # Verify security gates reject invalid bake params and out-of-root outputs
     with pytest.raises(SecurityError):
         validate_blender_operation(
             {"action": "bake_textures", "params": {"output_dir": "C:/Windows/Temp/evil", "bake_types": ["AO"]}},
@@ -471,6 +468,7 @@ def test_stage9_execution_feedback_self_correction_loop(isolated_core, tmp_path:
                     if not uv_fixed["done"]:
                         resp = {"ok": False, "error": "Mesh has missing UV layer; cannot bake AO"}
                     else:
+                        (bake_dir / "ao.png").write_bytes(b"baked-ao")
                         resp = {"ok": True, "object_name": "Hero_Box", "baked": {"AO": str(bake_dir / "ao.png")}}
                 else:
                     resp = {"ok": True, "object_name": "Hero_Box"}
@@ -577,203 +575,6 @@ def test_bridge_server_execute_bpy_action_with_mock_bpy(monkeypatch):
     del_blocked = bridge_server.execute_bpy_action("delete_object", {"object_name": "Wooden_Table"}, confirmed=False)
     assert del_blocked["ok"] is False
     assert "confirmation" in del_blocked["error"].lower()
-
-
-
-
-def test_custom_rig_definition_validation():
-    """Custom CPU skeletons are accepted only with a valid bounded hierarchy."""
-    valid = validate_blender_operation({
-        "action": "create_armature",
-        "params": {
-            "preset": "custom",
-            "bone_definitions": [
-                {"name": "root", "parent": None, "head": [0, 0, 0], "tail": [0, 0, 1]},
-                {"name": "child", "parent": "root", "head": [0, 0, 1], "tail": [0, 0, 2]},
-            ],
-            "bind_weights": "AUTOMATIC",
-        },
-    })
-    assert valid["params"]["preset"] == "custom"
-    assert len(valid["params"]["bone_definitions"]) == 2
-
-    invalid_cases = [
-        [{"name": "root", "head": [0, 0, 0], "tail": [0, 0, 0]}],
-        [{"name": "root", "head": [0, 0, 0], "tail": [0, 0, 1]},
-         {"name": "child", "parent": "missing", "head": [0, 0, 1], "tail": [0, 0, 2]}],
-        [{"name": "root", "head": [0, 0, 0], "tail": [0, 0, 1]},
-         {"name": "root", "head": [0, 0, 1], "tail": [0, 0, 2]}],
-        [{"name": "root", "parent": "child", "head": [0, 0, 0], "tail": [0, 0, 1]},
-         {"name": "child", "parent": "root", "head": [0, 0, 1], "tail": [0, 0, 2]}],
-    ]
-    for definitions in invalid_cases:
-        with pytest.raises(ValidationError):
-            validate_blender_operation({
-                "action": "create_armature",
-                "params": {"bone_definitions": definitions},
-            })
-
-
-def test_custom_skinning_weight_bundle_path_validation(tmp_path):
-    import numpy as np
-
-    weight_file = tmp_path / "weights.npz"
-    np.savez_compressed(weight_file, root=np.asarray([1.0], dtype=np.float32))
-    validated = validate_blender_operation({
-        "action": "create_armature",
-        "params": {"preset": "custom", "bone_definitions": [
-            {"name": "root", "head": [0, 0, 0], "tail": [0, 0, 1]}
-        ], "weights_path": str(weight_file)},
-    }, allowed_roots=[tmp_path])
-    assert validated["params"]["weights_path"] == str(weight_file.resolve())
-    assert validated["params"]["bind_weights"] == "NONE"
-
-    with pytest.raises(SecurityError):
-        validate_blender_operation({
-            "action": "create_armature",
-            "params": {"weights_path": str(weight_file)},
-        }, allowed_roots=[tmp_path / "outside"])
-
-
-def test_wave_uses_only_an_armature_associated_with_the_target_mesh():
-    from types import SimpleNamespace
-    from blender.communication.bridge_server import _associated_armature
-
-    linked = SimpleNamespace(type="ARMATURE", name="LinkedRig")
-    unrelated = SimpleNamespace(type="ARMATURE", name="UnrelatedRig")
-    mesh_parented = SimpleNamespace(type="MESH", parent=linked, modifiers=[])
-    mesh_modified = SimpleNamespace(
-        type="MESH",
-        parent=None,
-        modifiers=[SimpleNamespace(type="ARMATURE", object=linked)],
-    )
-    mesh_unrigged = SimpleNamespace(
-        type="MESH",
-        parent=None,
-        modifiers=[SimpleNamespace(type="BEVEL", object=unrelated)],
-    )
-
-    assert _associated_armature(mesh_parented) is linked
-    assert _associated_armature(mesh_modified) is linked
-    assert _associated_armature(mesh_unrigged) is None
-
-
-def test_rigged_wave_targets_named_biped_arm_bone(isolated_core):
-    plan = isolated_core.blender_intelligence.translate(
-        "Create a crate, add a biped rig armature, and animate a wave for 72 frames at 30 fps"
-    )
-    animation = next(
-        op for op in plan["operations"]
-        if op["action"] == "animate_object"
-    )
-    assert animation["params"]["target"].endswith("_Rig")
-    assert animation["params"]["bone_name"] == "Arm.L"
-    validated = validate_blender_operation(animation)
-    assert validated["params"]["bone_name"] == "Arm.L"
-
-
-def test_apply_animation_clip_schema_validation():
-    valid = validate_blender_operation({
-        "action": "apply_animation_clip",
-        "params": {"target": "Armature", "tracks": {
-            "root": [[0, 0, 0, 0, 0, 0, 1], [1, 0, 0, 0, 0, 0, 1]]
-        }},
-    })
-    assert valid["action"] == "apply_animation_clip"
-    assert valid["params"]["target"] == "Armature"
-    assert len(valid["params"]["tracks"]["root"]) == 2
-
-    with pytest.raises(ValidationError) as missing_target:
-        validate_blender_operation({
-            "action": "apply_animation_clip",
-            "params": {"tracks": {"root": [[0, 0, 0, 0, 0, 0, 1]]}},
-        })
-    assert missing_target.value.code == "ANIMATION_TARGET_REQUIRED"
-
-    with pytest.raises(ValidationError):
-        validate_blender_operation({
-            "action": "apply_animation_clip",
-            "params": {"target": "Armature", "tracks": {"root": [[0, 0, 0, 0, 0, 0, 0]]}},
-        })
-
-    with pytest.raises(ValidationError) as length_error:
-        validate_blender_operation({
-            "action": "apply_animation_clip",
-            "params": {"target": "Armature", "tracks": {
-                "root": [[0, 0, 0, 0, 0, 0, 1], [1, 0, 0, 0, 0, 0, 1]],
-                "spine": [[0, 0, 0, 0, 0, 0, 1]],
-            }},
-        })
-    assert length_error.value.code == "ANIMATION_TRACK_LENGTH_MISMATCH"
-
-    with pytest.raises(ValidationError) as interpolation_error:
-        validate_blender_operation({
-            "action": "apply_animation_clip",
-            "params": {"target": "Armature", "interpolation": "MAGIC", "tracks": {
-                "root": [[0, 0, 0, 0, 0, 0, 1]],
-            }},
-        })
-    assert interpolation_error.value.code == "INVALID_ANIMATION_INTERPOLATION"
-
-    with pytest.raises(ValidationError) as numeric_error:
-        validate_blender_operation({
-            "action": "apply_animation_clip",
-            "params": {"target": "Armature", "tracks": {
-                "root": [["not-a-number", 0, 0, 0, 0, 0, 1]],
-            }},
-        })
-    assert numeric_error.value.code == "INVALID_ANIMATION_SAMPLE"
-
-    for timing in (
-        {"frame_start": "invalid"},
-        {"fps": "invalid"},
-        {"frame_start": 0},
-        {"frame_start": 1_000_001},
-        {"fps": 11},
-        {"fps": 121},
-    ):
-        with pytest.raises(ValidationError) as timing_error:
-            validate_blender_operation({
-                "action": "apply_animation_clip",
-                "params": {"target": "Armature", "tracks": {
-                    "root": [[0, 0, 0, 0, 0, 0, 1]],
-                }, **timing},
-            })
-        assert timing_error.value.code == "INVALID_ANIMATION_TIMING"
-
-    # Whitespace-normalized names must not silently overwrite one another.
-    with pytest.raises(ValidationError) as exc_info:
-        validate_blender_operation({
-            "action": "apply_animation_clip",
-            "params": {"target": "Armature", "tracks": {
-                "root": [[0, 0, 0, 0, 0, 0, 1]],
-                " root ": [[1, 0, 0, 0, 0, 0, 1]],
-            }},
-        })
-    assert exc_info.value.code == "DUPLICATE_ANIMATION_TRACK"
-
-
-def test_animation_clip_dependencies_precede_bake_and_export(isolated_core):
-    from blender.operations.planner import DependencyResolver
-
-    steps = [
-        {"action": "apply_animation_clip", "params": {"target": "Hero_Rig"}},
-        {"action": "bake_animation", "params": {"target": "Hero_Rig"}},
-        {"action": "export_asset", "params": {"target": "Hero"}},
-        {"action": "create_armature", "params": {"target": "Hero", "preset": "biped_simple"}},
-    ]
-    planned = DependencyResolver.resolve(steps, exclusions=set())
-    by_action = {step.action: step for step in planned}
-    ids = {action: step.step_id for action, step in by_action.items()}
-    assert ids["create_armature"] in by_action["apply_animation_clip"].depends_on
-    assert ids["apply_animation_clip"] in by_action["bake_animation"].depends_on
-    assert ids["apply_animation_clip"] in by_action["export_asset"].depends_on
-    assert ids["bake_animation"] in by_action["export_asset"].depends_on
-
-
-
-
-
 
 
 
@@ -896,44 +697,3 @@ def test_apply_pbr_textures_validation_and_path_safety(tmp_path: Path):
             }},
             allowed_roots=[tmp_path],
         )
-
-
-def test_nlu_recognizes_rig_and_animation_requests_without_verb_form():
-    from blender.operations.nlu import IntentUnderstandingEngine
-
-    parsed = IntentUnderstandingEngine.parse(
-        "Create a humanoid character, add a rig and animation, use a wave for 96 frames at 30 fps"
-    )
-    assert parsed.wants_rig is True
-    assert parsed.rig_preset == "biped_simple"
-    assert parsed.wants_animation is True
-    assert parsed.animation_type == "wave"
-    assert parsed.animation_frames == 96
-    assert parsed.animation_fps == 30
-
-
-def test_animation_amplitude_must_be_finite_and_bounded():
-    for amplitude in (float("nan"), float("inf"), -float("inf"), 10.01, -10.01):
-        with pytest.raises(ValidationError):
-            validate_blender_operation({
-                "action": "animate_object",
-                "params": {"preset": "wave", "amplitude": amplitude},
-            })
-
-
-def test_animation_dependencies_precede_standard_export():
-    from blender.operations.planner import DependencyResolver
-
-    steps = DependencyResolver.resolve([
-        {"action": "create_armature", "params": {"name": "Hero_Rig"}},
-        {"action": "animate_object", "params": {"target": "Hero_Rig", "preset": "wave"}},
-        {"action": "bake_animation", "params": {"target": "Hero_Rig"}},
-        {"action": "export_asset", "params": {"target": "Hero"}},
-    ], exclusions=set())
-    by_action = {step.action: step for step in steps}
-    ids = {step.action: step.step_id for step in steps}
-
-    assert ids["create_armature"] in by_action["animate_object"].depends_on
-    assert ids["animate_object"] in by_action["bake_animation"].depends_on
-    assert ids["create_armature"] in by_action["bake_animation"].depends_on
-    assert ids["bake_animation"] in by_action["export_asset"].depends_on

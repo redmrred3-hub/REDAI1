@@ -15,7 +15,7 @@
 | **5** | 3D Geometry Engine | [engines/geometry/](engines/geometry/) | Mesh inspection, NaN/floater/degenerate repair, normal fixing, UV generation (`xatlas` / box projection), vertex AO & curvature baking, decimation, validated GLB/OBJ/PLY/STL export |
 | **6** | PBR Texture & Material Engine | [engines/texture/](engines/texture/) | Staged `Hunyuan3D-Paint` adapter + UV-space geometric AO/curvature raster baker + PBR map generator & `pygltflib` GLB packer + Cycles baking |
 | **7** | Browser Studio & Gradio UI | [browser/](browser/) | Classic light Gradio Studio (`browser/app.py`, default launcher) + FastAPI service (`browser/server.py`) with multi-mesh/node GLB 3D viewport |
-| **8** | Blender 5.1 Intelligence | [blender/operations/](blender/operations/), [blender/validation/](blender/validation/) | Natural-language → allowlisted `bpy` actions: Hard Ops/BoxCutter workflows, armature rigging, keyframe & NLA animation baking, Cycles AO/Normal/Combined baking, preview rendering, and standard FBX/GLB export |
+| **8** | Blender 5.1 Intelligence | [blender/operations/](blender/operations/), [blender/validation/](blender/validation/) | Natural-language → allowlisted `bpy` actions: mesh cleanup, UV unwrap, PBR/image-texture materials, Hard Ops/BoxCutter workflows, Cycles AO/Normal/Combined baking, preview rendering, and standard GLB/FBX/OBJ/STL export |
 | **9** | Blender 5.1 Controller & Bridge | [blender/controller/](blender/controller/), [blender/communication/](blender/communication/) | Blender detection, TCP JSON socket bridge (`bpy.app.timers` main-thread execution), headless/GUI launch, queue & recovery |
 | **10** | Standard Asset Export | Blender bridge export actions | GLB, FBX, OBJ, and STL files; external application import is user-controlled |
 | **11** | Model Library | [model_library/](model_library/) | SQLite catalog + JSON sidecars, project folders, SHA256 asset metadata, search, export history |
@@ -94,10 +94,10 @@ blender --python blender\communication\bridge_server.py
 
 ## CPU regression suites
 
-The terrain, rigging, and animation regression tests are wired into GitHub Actions. They can also be run manually from the repository root:
+The regression tests are wired into GitHub Actions. They can also be run manually from the repository root:
 
 ```bash
-python -m pytest -q tests/test_terrain_engine.py tests/test_animation_engine.py
+python -m pytest -q tests/test_terrain_engine.py
 ```
 
 These checks do not replace the final user-run Kaggle GPU inference and live Blender bridge checks. External application imports are performed manually by the user.

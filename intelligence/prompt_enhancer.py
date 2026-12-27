@@ -24,7 +24,6 @@ _ARCHETYPE_HINTS: Dict[str, str] = {
     "building": "complete architectural structure, distinct roof and facade bays, solid grounded silhouette",
     "furniture": "balanced joinery proportions, clear structural legs and frame, studio product presentation",
     "weapon": "crisp mechanical profile, clear silhouette separation, detailed receiver or blade geometry",
-    "character_mech": "symmetrical T-pose or hero stance, articulated limbs, clean armor plating silhouette",
     "nature": "organic sculpted silhouette, crisp layered canopy or mineral facets, clean base",
     "prop": "clean hero prop silhouette, structural ribs and fasteners, crisp industrial surface",
     "primitive": "clean geometric form, smooth bevels, sharp studio definition",
@@ -90,7 +89,7 @@ def recommend_generation_profile(
         steps, octree, target_faces = 35, 320, 45000
     elif wants_optimization or any(k in lower for k in ("mobile", "low poly", "fast", "draft", "game")):
         steps, octree, target_faces = 20, 192, 12000
-    elif archetype in {"building", "vehicle", "character_mech"}:
+    elif archetype in {"building", "vehicle"}:
         steps, octree, target_faces = 28, 256, 35000
     else:
         steps, octree, target_faces = 25, 256, 20000
@@ -133,7 +132,7 @@ def workflow_suggestions(
     if not has_material:
         suggestions.append("Bake AO + Curvature and apply weathered military armor PBR material")
     else:
-        suggestions.append("Rig armature, animate turntable 120 frames, and bake AO in Blender")
+        suggestions.append("Bake AO and normal maps in Blender, then render a preview")
 
     suggestions.append("Export this model as FBX")
     suggestions.append("Open Blender and add a camera and studio lighting for this object")

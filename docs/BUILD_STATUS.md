@@ -11,8 +11,8 @@ The selected development repository is `redmrred3-hub/REDAI1` on `main`. Keep th
 - **3D generation:** Hunyuan3D-2.1 image-to-shape adapter; staged Text-to-Image → Image-to-3D path when the required GPU models are available; clearly labeled CPU procedural fallback.
 - **Geometry and materials:** mesh validation/repair, UV generation, decimation, PBR map generation, image-color projection, AO/curvature guide baking, GLB export. Blender bridge now includes validated Principled BSDF presets for metal, plastic, rubber, wood, ceramic, glass, emissive, and custom materials, with bounded RGBA/roughness/metallic/specular inputs.
 - **Studio/API:** classic light Gradio Studio, FastAPI endpoints, asynchronous task polling, GLB asset preview.
-- **Terrain, rigging, animation:** CPU terrain generation with LODs, biome textures, collision and instance manifests; custom skeleton hierarchies and NPZ skinning weights transferred into Blender vertex groups; validated per-bone animation clip transfer into Blender Actions.
-- **Blender and asset export:** validated Blender operation plans/bridge, custom armature and weight binding, animation baking/export, and standard GLB/FBX/OBJ/STL output. External application imports remain manual and user-controlled.
+- **Terrain:** CPU terrain generation with LODs, biome textures, collision and instance manifests.
+- **Blender and asset export:** validated Blender operation plans/bridge, mesh cleanup, UV unwrap, PBR/image-texture materials, texture baking, preview rendering, and standard GLB/FBX/OBJ/STL output. External application imports remain manual and user-controlled.
 - **Library and recovery:** asset catalog, export history, checkpoints, verified ZIP backup and safe restore.
 
 ## Kaggle setup hardening
@@ -51,7 +51,6 @@ These changes are implementation commits only. No new test suite, Kaggle inferen
 | 3D engines, Hunyuan adapter mocks, geometry and PBR | 16 |
 | AI understanding and assistant routing | 3 |
 | Terrain generation and exports | 7 |
-| Rigging and animation | 11 |
 | Blender validation and bridge mocks | 23 |
 | Browser API and Gradio interface | 2 |
 | Runtime launcher static checks | 3 |
@@ -85,9 +84,23 @@ All changes below live on the `new-things` branch (not merged to `main`).
 - **Speed and memory:** keep-warm model manager (`gpu.keep_models_warm`), model load timing/counters, Hunyuan3D-Paint registered as a managed pipeline with configurable views/resolution, per-stage timings (prepare, load, inference, export, total) recorded on image-to-3D results.
 - **Blender 5.1 connection:** `BlenderController.ensure_bridge()` and `health_check()` (auto-launch headless, Kaggle headless fixed), new allowlisted `cleanup_mesh` action (merge duplicates, remove loose/degenerate, fix normals, shade smooth), automated `process_mesh_in_blender` workflow (import → cleanup → UV → PBR material → exports → preview render), selected-object export, texture-preserving FBX/OBJ export, headless-safe Cycles preview rendering. Studio Blender tab gains a bridge health-check button and a "Process Active Model in Blender" action.
 - **Materials and textures:** Studio generation now passes the input/reference image to the texture stage so image-based texturing (Hunyuan Paint when available, otherwise procedural PBR + Blender) can use it; downloads stay bundled as one ZIP (model + textures + maps).
-- **Studio navigation:** top-level tabs are Dashboard, Text-to-3D, Image-to-3D, Model Library, Blender Control, Terrain Studio, Settings. Mesh tools, materials, mesh optimization, complete pipeline, GPU monitor and logs are accordions inside those tabs. Character/Humanoit/Kimodo integration modules, documentation and character-motion API routes were removed.
+- **Studio navigation:** top-level tabs are Dashboard, Text-to-3D, Image-to-3D, Model Library, Blender Control, Terrain Studio, Settings. Mesh tools, materials, mesh optimization, the old Complete Pipeline UI, GPU monitor, logs and performance reports are accordions inside those tabs. Character/Humanoit/Kimodo integration modules, documentation and character-motion API routes were removed.
 - **Exports:** FBX export routed through the Blender bridge (trimesh has no FBX writer) with a clear error when Blender is unavailable; FBX/OBJ exports preserve/copy textures.
 - **Reporting:** `core/performance.py` records GPU memory and per-stage timings; results carry a `performance` block (duration, timings, GPU memory, output summary) and Studio result cards show load/inference/texture time and GPU peak.
 - **Fix:** 16-bit terrain heightmap PNG export no longer passes a conflicting Pillow mode.
 
 Verification: CPU test suite passes (106 tests). No Kaggle GPU inference or live Blender runtime was exercised in this change pass.
+
+## `new-things` phase 2 completion
+
+Still on `new-things` only (never merged to `main`).
+
+- **Character/animation removal completed:** deleted `engines/animation/`, core rigging/animation methods, Blender `create_armature` / `animate_object` / `apply_animation_clip` / `bake_animation` / character export actions, their schema validation and planner/NLU/intelligence paths, character_mech procedural archetype, animation/rigging config blocks, and the character-motion API routes. General object modeling, mesh editing, terrain and geometry processing are untouched.
+- **Studio:** primary tabs remain exactly Dashboard, Text-to-3D, Image-to-3D, Model Library, Blender Control, Terrain Studio, Settings. The old Complete Pipeline UI was removed; its mesh-optimization option is now in the Text-to-3D and Image-to-3D options. Performance Reports joined GPU Monitor and Logs as Settings accordions.
+- **Blender reliability:** new `apply_image_texture` allowlisted action (UV or box-projected reference image on a Principled BSDF material); `process_mesh_in_blender` reports every step as completed / skipped / failed, adds reference-image texturing and optional Cycles AO/Normal baking, verifies exports with `validate_export_file` and rejects false-success responses (`BLENDER_OUTPUT_INVALID`). FBX/OBJ exporters copy/embed textures; headless rendering prefers Cycles.
+- **VRAM-aware texture pipeline:** `hunyuan_paint_status` now checks total as well as free VRAM (a Kaggle T4 exposes ~14.56 GB) and `_run_hunyuan_paint` refuses to start below the 15.5 GB threshold with `PAINT_INSUFFICIENT_VRAM`, so the procedural PBR fallback is used instead.
+- **Export packaging:** download ZIP now includes mesh, same-stem sidecars, texture directories, preview images and a `manifest.json` with sizes and generation metadata; exported GLB/OBJ/STL/FBX are validated before being reported as successful.
+- **Reporting:** `core/performance.py` appends generation, texture and Blender records to the workspace performance log, surfaced in Settings → Performance Reports (timings, GPU peak memory, output).
+- **Fix:** export validation and terrain 16-bit PNG export.
+
+Verification: CPU tests pass (93 tests, including new tests for T4 paint gating, false-success rejection, reference-image Blender workflow, texture action validation, export validation, ZIP manifest and performance log). No Kaggle GPU inference or live Blender run was performed.

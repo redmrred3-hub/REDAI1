@@ -9,7 +9,7 @@ import time
 from typing import Any, Dict, Optional
 
 from core.exceptions import GenerationError, GPUConstraintError
-from core.performance import performance_summary, reset_gpu_peak
+from core.performance import performance_summary, record_performance, reset_gpu_peak
 from core.task_manager import TaskManager
 
 from engines.texture.pbr_generator import (
@@ -113,6 +113,7 @@ class MaterialTextureEngine:
         mesh_inpaint = importlib.util.find_spec("mesh_inpaint_processor") is not None
         gpu = self.core.hardware.gpu_status()
         free_vram = float(gpu.get("free_vram_gb", 0.0))
+        total_vram = float(gpu.get("total_vram_gb", free_vram) or free_vram)
         min_vram = float(self.core.config.get("gpu.min_paint_vram_gb", 15.5))
 
         reasons = []
@@ -126,6 +127,11 @@ class MaterialTextureEngine:
             reasons.append("Compiled C++ extension 'mesh_inpaint_processor' is not installed")
         if not gpu.get("cuda_available"):
             reasons.append("CUDA GPU unavailable")
+        elif total_vram > 0 and total_vram < min_vram:
+            reasons.append(
+                f"GPU total VRAM ({total_vram:.2f} GB) is below the {min_vram:.1f} GB Hunyuan3D-Paint needs "
+                "(a Kaggle T4 exposes about 14.56 GB usable); procedural PBR fallback will be used"
+            )
         elif free_vram < min_vram:
             reasons.append(f"Free VRAM ({free_vram:.2f} GB) below recommended {min_vram:.1f} GB for Hunyuan3D-Paint")
 
@@ -136,11 +142,29 @@ class MaterialTextureEngine:
             "custom_rasterizer_installed": custom_rasterizer,
             "mesh_inpaint_processor_installed": mesh_inpaint,
             "free_vram_gb": free_vram,
+            "total_vram_gb": total_vram,
             "min_vram_gb": min_vram,
             "blocking_reasons": reasons,
         }
 
+    def _assert_paint_vram_ok(self) -> None:
+        """Refuse to launch Hunyuan3D-Paint when VRAM cannot hold it (e.g. Kaggle T4 ~14.56 GB)."""
+        gpu = self.core.hardware.gpu_status()
+        if not gpu.get("cuda_available"):
+            return
+        free_vram = float(gpu.get("free_vram_gb", 0.0))
+        total_vram = float(gpu.get("total_vram_gb", free_vram) or free_vram)
+        min_vram = float(self.core.config.get("gpu.min_paint_vram_gb", 15.5))
+        if total_vram < min_vram or free_vram < min_vram:
+            raise GPUConstraintError(
+                f"Hunyuan3D-Paint needs about {min_vram:.1f} GB free VRAM; this GPU reports "
+                f"{total_vram:.2f} GB total / {free_vram:.2f} GB free. Use the procedural PBR fallback instead.",
+                code="PAINT_INSUFFICIENT_VRAM",
+                recoverable=True,
+            )
+
     def _run_hunyuan_paint(self, mesh_path: Path, image_path: Path, output_glb: Path) -> Dict[str, Any]:
+        self._assert_paint_vram_ok()
         with self.core.models.exclusive():
             # The managed model manager stages the GPU: other pipelines are
             # unloaded when VRAM needs them gone, and a warm Paint pipeline is
@@ -492,6 +516,15 @@ class MaterialTextureEngine:
                     "maps": sorted((result.get("texture_maps") or {}).keys()),
                 },
             )
+            try:
+                record_performance(
+                    self.core,
+                    "texture",
+                    {"duration_sec": duration, "engine": result.get("engine"),
+                     "gpu_memory": result["performance"].get("gpu_memory"), "output": result["performance"].get("output")},
+                )
+            except Exception:
+                pass
             return result
 
         # Blender's current material action creates a material datablock but
