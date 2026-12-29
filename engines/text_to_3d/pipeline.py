@@ -185,21 +185,6 @@ def build_procedural_mesh(
             parts.append(_make_box((0.06, 0.24, 0.07), (0.0, 0.04, 0.54)))
             parts.append(_make_cylinder(0.028, 0.52, (0.0, 0.56, 0.44), rotate_x=np.pi / 2))
 
-    elif archetype == "character_mech" or any(k in lower for k in ("mech", "robot", "android", "cyborg", "bot")):
-        # Articulated bipedal mech: torso, chest core, visor head, shoulder pauldrons, arms, pelvis, dual legs/feet
-        parts.append(_make_box((0.78, 0.52, 0.68), (0.0, 0.0, 1.45)))
-        parts.append(_make_box((0.44, 0.56, 0.26), (0.0, 0.04, 1.48)))
-        parts.append(_make_box((0.36, 0.34, 0.30), (0.0, 0.02, 1.98)))
-        parts.append(_make_box((0.30, 0.22, 0.24), (0.0, 0.0, 1.00)))
-        for sx in (-0.54, 0.54):
-            parts.append(_make_box((0.34, 0.40, 0.26), (sx, 0.0, 1.68)))
-            parts.append(_make_cylinder(0.11, 0.56, (sx * 1.06, 0.0, 1.28)))
-            parts.append(_make_box((0.18, 0.20, 0.24), (sx * 1.06, 0.08, 0.92)))
-        for sx in (-0.24, 0.24):
-            parts.append(_make_cylinder(0.14, 0.48, (sx, 0.0, 0.72)))
-            parts.append(_make_cylinder(0.12, 0.48, (sx, 0.0, 0.28)))
-            parts.append(_make_box((0.24, 0.42, 0.12), (sx, 0.08, 0.06)))
-
     elif archetype == "nature" or any(k in lower for k in ("tree", "rock", "boulder", "crystal", "pine")):
         if "tree" in lower or "pine" in lower:
             parts.append(_make_cylinder(0.18, 1.4, (0.0, 0.0, 0.70), sections=20))
@@ -495,9 +480,22 @@ class TextTo3DEngine:
         project_colors: bool = True,
         enhance_prompt: bool = True,
         task_id: Optional[str] = None,
+        profile: Optional[str] = None,
     ) -> Dict[str, Any]:
         if not prompt or not prompt.strip():
             raise GenerationError("Text prompt cannot be empty.", code="EMPTY_PROMPT")
+
+        profile_name: Optional[str] = None
+        profile_values: Dict[str, Any] = {}
+        if profile is not None:
+            if not isinstance(profile, str) or not profile.strip():
+                raise GenerationError("profile must be a non-empty string.", code="INVALID_GENERATION_PROFILE")
+            try:
+                from core.presets import normalize_profile_name, resolve_profile
+                profile_name = normalize_profile_name(profile)
+                profile_values = resolve_profile(self.core, profile)
+            except KeyError as exc:
+                raise GenerationError(str(exc), code="INVALID_GENERATION_PROFILE") from exc
 
         t0 = time.perf_counter()
         parsed = extract_parameters(prompt)
@@ -543,8 +541,12 @@ class TextTo3DEngine:
                 raise GenerationError(f"{name} must be a finite number from {minimum} to {maximum}.", code="INVALID_GENERATION_PARAMETER")
             return parsed_value
 
-        steps_val = _bounded_int("steps", steps, int(parsed.get("steps", 30)), 1, 100)
-        octree_val = _bounded_int("octree_resolution", octree_resolution, int(parsed.get("octree_resolution", 256)), 64, 512)
+        steps_default = int(profile_values["steps"]) if "steps" in profile_values else int(parsed.get("steps", 30))
+        octree_default = int(profile_values["octree_resolution"]) if "octree_resolution" in profile_values else int(parsed.get("octree_resolution", 256))
+        steps_val = _bounded_int("steps", steps, steps_default, 1, 100)
+        octree_val = _bounded_int("octree_resolution", octree_resolution, octree_default, 64, 512)
+        if guidance is None and "guidance" in profile_values:
+            guidance = float(profile_values["guidance"])
         guidance_val = None if guidance is None else _bounded_float("guidance", guidance, 7.5, 0.0, 20.0)
         if allow_procedural_fallback is not None and not isinstance(allow_procedural_fallback, bool):
             raise GenerationError("allow_procedural_fallback must be a boolean.", code="INVALID_GENERATION_PARAMETER")
@@ -649,14 +651,18 @@ class TextTo3DEngine:
                     remove_background=True,
                     project_colors=project_colors,
                     export_formats=formats,
+                    profile=profile_name,
                 )
                 i23d_res["pipeline"] = "text_to_image_to_3d"
+                i23d_res["profile"] = profile_name
                 i23d_res["reference_image"] = str(ref_img)
                 i23d_res["enhanced_prompt"] = final_t2i_prompt
                 i23d_res["text_to_image_model"] = self._t2i_loaded_model_id
                 i23d_res["neural_generation"] = True
                 i23d_res["prompt"] = prompt
                 i23d_res["duration_sec"] = round(time.perf_counter() - t0, 2)
+                if isinstance(i23d_res.get("performance"), dict):
+                    i23d_res["performance"]["text_to_3d_total_seconds"] = i23d_res["duration_sec"]
                 return i23d_res
             except Exception as exc:
                 neural_error = f"{type(exc).__name__}: {exc}"
@@ -698,7 +704,7 @@ class TextTo3DEngine:
             output_path=raw_glb,
             optimize=False,
             generate_uvs=True,
-            export_formats=[f for f in formats if f.lower() in self.core.geometry.SUPPORTED_FORMATS],
+            export_formats=[f for f in formats if f.lower() in self.core.geometry.SUPPORTED_FORMATS and f.lower() != "fbx"],
         )
         final_path = Path(geom_res["mesh_path"])
         baked_maps: Optional[Dict[str, str]] = None
@@ -719,9 +725,26 @@ class TextTo3DEngine:
                 log.debug("Auto PBR baking skipped on fallback mesh: %s", exc)
         elapsed = round(time.perf_counter() - t0, 2)
 
+        from core.performance import performance_summary, record_performance
+        performance = performance_summary(
+            elapsed,
+            {"total_seconds": elapsed},
+            output={
+                "file": final_path.name,
+                "formats": sorted(geom_res["exports"]),
+                "faces": geom_res["after_stats"].get("faces"),
+                "profile": profile_name,
+            },
+        )
+
         fbx_status = None
         if "fbx" in [f.lower() for f in formats]:
-            fbx_status = "FBX export requested: delegate to Blender 5.1 controller or Unreal Exporter when Blender is connected."
+            try:
+                fbx_res = self.core.geometry.export_mesh(final_path, final_path.with_suffix(".fbx"), fmt="fbx")
+                geom_res["exports"]["fbx"] = fbx_res
+                fbx_status = "exported"
+            except Exception as exc:
+                fbx_status = f"FBX export unavailable: {exc}"
 
         self.core.understanding.context.active_mesh_path = str(final_path)
         asset_record = self.core.library.register_asset(
@@ -740,10 +763,13 @@ class TextTo3DEngine:
                 "geometry": geom_res["after_stats"],
                 "exports": geom_res["exports"],
                 "fbx_status": fbx_status,
+                "profile": profile_name,
                 "duration_sec": elapsed,
+                "performance": performance,
             },
         )
         self.core.logs.record_event("text_to_3d", "generate_fallback", "ok", {"asset_id": asset_record["asset_id"]})
+        record_performance(self.core, "text_to_3d", performance)
 
         return {
             "asset_id": asset_record["asset_id"],
@@ -761,7 +787,9 @@ class TextTo3DEngine:
             "exports": geom_res["exports"],
             "fbx_status": fbx_status,
             "geometry": geom_res["after_stats"],
+            "profile": profile_name,
             "duration_sec": elapsed,
+            "performance": performance,
             "message": (
                 f"Generated parametric {parsed['archetype']} {final_path.name} ({geom_res['after_stats']['faces']} faces). "
                 + (f"Neural reason: {neural_error}" if neural_error else "Requires Kaggle CUDA GPU + Hunyuan3D-2.1 for neural mode.")

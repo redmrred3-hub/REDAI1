@@ -13,8 +13,8 @@
 
 import subprocess, sys, os, threading, time
 
-REPO_URL = "https://github.com/redmrred3-hub/REDAI.git"
-REPO_DIR = "/kaggle/working/REDAI"
+REPO_URL = "https://github.com/redmrred3-hub/REDAI1.git"
+REPO_DIR = "/kaggle/working/REDAI1"
 
 # 1. Clone / update repo
 if not os.path.isdir(REPO_DIR):
@@ -30,7 +30,7 @@ subprocess.run([sys.executable, "-m", "pip", "install", "-q", "-r", "requirement
 
 # 3. Symlink Hunyuan3D dataset (mounted at /kaggle/input/volo000/red-ai-hunyuan3d-2-1-models)
 DATASET_ROOT = "/kaggle/input/volo000/red-ai-hunyuan3d-2-1-models"
-LOCAL_DATA = "/kaggle/working/REDAI/data"
+LOCAL_DATA = "/kaggle/working/REDAI1/data"
 os.makedirs(LOCAL_DATA, exist_ok=True)
 for item in ["Hunyuan3D-2.1", "hunyuan3d-dit-v2-1", "hy3dpaint"]:
     src = os.path.join(DATASET_ROOT, item)
@@ -80,7 +80,7 @@ except KeyboardInterrupt:
 
 | Step | Action |
 |------|--------|
-| 1 | Clones `redmrred3-hub/REDAI` to `/kaggle/working/REDAI` |
+| 1 | Clones `redmrred3-hub/REDAI` to `/kaggle/working/REDAI1` |
 | 2 | Installs `requirements-kaggle.txt` (excludes `torch`/`torchvision` to keep Kaggle's CUDA build) |
 | 3 | Symlinks the attached dataset (`volo000/red-ai-hunyuan3d-2-1-models`) so RED AI finds Hunyuan3D-2.1 weights at `data/Hunyuan3D-2.1`, `data/hunyuan3d-dit-v2-1`, `data/hy3dpaint` |
 | 4 | Runs health check — confirms GPU, VRAM, neural pipeline readiness |

@@ -9,12 +9,15 @@ import subprocess, sys, os
 
 REPO_URL = "https://github.com/redmrred3-hub/REDAI1.git"
 REPO_DIR = "/kaggle/working/REDAI1"
+BRANCH = "new-things"
 
 # Clone or pull latest
 if not os.path.isdir(REPO_DIR):
-    subprocess.run(["git", "clone", REPO_URL, REPO_DIR], check=True)
+    subprocess.run(["git", "clone", "--branch", BRANCH, REPO_URL, REPO_DIR], check=True)
 else:
-    subprocess.run(["git", "-C", REPO_DIR, "pull"], check=True)
+    subprocess.run(["git", "-C", REPO_DIR, "fetch", "origin", BRANCH], check=True)
+    subprocess.run(["git", "-C", REPO_DIR, "switch", BRANCH], check=True)
+    subprocess.run(["git", "-C", REPO_DIR, "pull", "--ff-only", "origin", BRANCH], check=True)
 
 os.chdir(REPO_DIR)
 sys.path.insert(0, REPO_DIR)
@@ -25,7 +28,7 @@ subprocess.run([sys.executable, "-m", "pip", "install", "-q", "-r", "requirement
 # ─── 2. Setup Hunyuan3D-2.1 Dataset Symlinks ───
 # Kaggle dataset mounts at /kaggle/input/volo000/red-ai-hunyuan3d-2-1-models
 DATASET_ROOT = "/kaggle/input/volo000/red-ai-hunyuan3d-2-1-models"
-LOCAL_DATA = "/kaggle/working/REDAI/data"
+LOCAL_DATA = os.path.join(REPO_DIR, "data")
 os.makedirs(LOCAL_DATA, exist_ok=True)
 
 # Symlink dataset contents so RED AI finds them at expected paths

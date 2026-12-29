@@ -273,7 +273,7 @@ class TerrainEngine:
 
         # Save as 16-bit PNG
         png_path = output_dir / "heightmap.png"
-        Image.fromarray(hm_norm, mode="I;16").save(png_path)
+        Image.fromarray(hm_norm).save(png_path)
         exported.append(str(png_path))
 
         # Save raw float32

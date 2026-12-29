@@ -30,7 +30,6 @@ _ARCHETYPES = {
     "building": ("building", "house", "bunker", "warehouse", "tower", "factory", "ruin", "structure", "bridge", "outpost"),
     "furniture": ("table", "chair", "desk", "bench", "cabinet", "shelf"),
     "weapon": ("rifle", "sword", "katana", "cannon", "turret", "blade", "shield", "axe", "pistol", "blaster", "gun"),
-    "character_mech": ("mech", "robot", "android", "cyborg", "bot", "character", "knight", "soldier"),
     "nature": ("tree", "rock", "boulder", "crystal", "pine", "stone"),
     "primitive": ("cube", "box", "sphere", "cylinder", "cone", "plane", "torus", "monkey"),
     "prop": ("barrel", "container", "crate", "helmet", "console", "generator", "lantern", "chest", "pillar", "pedestal", "archway"),
@@ -55,8 +54,6 @@ _DIM_RE = re.compile(
 )
 _FACES_RE = re.compile(r"\b(\d+(?:\.\d+)?)\s*(k)?\s*(?:faces|tris|triangles|polys|polygons)\b", re.IGNORECASE)
 _TEX_RES_RE = re.compile(r"\b(256|512|1024|2048)\s*(?:px|resolution)?\b", re.IGNORECASE)
-_FRAMES_RE = re.compile(r"\b(\d+)\s*frames?\b", re.IGNORECASE)
-_FPS_RE = re.compile(r"\b(\d+)\s*fps\b", re.IGNORECASE)
 
 
 def _to_meters(value: str, unit: Optional[str]) -> float:
@@ -88,61 +85,16 @@ def _extract_bake_and_anim(lower: str) -> Dict[str, Any]:
         if not bake_types:
             bake_types = ["AO", "NORMAL"]
 
-    wants_rig = bool(re.search(r"\b(?:rig|rigging|armature|skeleton|bones?|skinning)\b", lower))
-    rig_preset = "spine_chain"
-    if "biped" in lower or "character" in lower or "robot" in lower or "mech" in lower:
-        rig_preset = "biped_simple"
-    elif "turret" in lower or "tank" in lower:
-        rig_preset = "turret_rig"
-    elif "limb" in lower or "arm" in lower:
-        rig_preset = "mech_limb"
-    elif "single" in lower:
-        rig_preset = "single_bone"
-
-    wants_anim = bool(
-        re.search(r"\b(?:animate|animation|turntable|spin|hover|float|wave|walk|idle|recoil|pulse|bounce)\b", lower)
-    )
-    anim_type = "turntable"
-    for kw, preset in (
-        ("wave", "wave"),
-        ("hover", "hover"),
-        ("float", "hover"),
-        ("walk", "walk_bounce"),
-        ("idle", "idle_breathe"),
-        ("breathe", "idle_breathe"),
-        ("recoil", "recoil"),
-        ("pulse", "pulse"),
-        ("bounce", "walk_bounce"),
-        ("spin", "turntable"),
-        ("turntable", "turntable"),
-    ):
-        if kw in lower:
-            anim_type = preset
-            break
-
-    fm = _FRAMES_RE.search(lower)
-    fps_m = _FPS_RE.search(lower)
-    frames = max(12, min(1200, int(fm.group(1)))) if fm else 120
-    fps = max(12, min(120, int(fps_m.group(1)))) if fps_m else 24
-    wants_bake_anim = bool(re.search(r"\bbake\s+(?:anim(?:ation)?|keyframes?|action|rig)\b", lower))
-
     return {
         "wants_bake": wants_bake,
         "bake_types": bake_types,
-        "wants_rig": wants_rig,
-        "rig_preset": rig_preset,
-        "wants_animation": wants_anim,
-        "animation_type": anim_type,
-        "animation_frames": frames,
-        "animation_fps": fps,
-        "wants_bake_animation": wants_bake_anim,
         "wants_hardops": bool(re.search(r"\b(?:hard\s*ops|hardops|hops|c?sharpen|weighted\s*normal)\b", lower)),
         "wants_boxcutter": bool(re.search(r"\b(?:box\s*cutter|boxcutter|bc\s+cut|cut\s+(?:\d+\s+)?vents?|slots?)\b", lower)),
     }
 
 
 def extract_parameters(prompt: str = "") -> Dict[str, Any]:
-    """Extract styles, archetype, dimensions, quality, baking, and animation targets."""
+    """Extract styles, archetype, dimensions, quality, and baking targets."""
     text = (prompt or "").strip()
     lower = text.lower()
 

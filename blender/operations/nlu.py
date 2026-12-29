@@ -72,7 +72,6 @@ _NEGATION_RULES: List[Tuple[re.Pattern[str], str]] = [
     (re.compile(r"\b(?:don'?t|do\s+not|without|skip|no|never)\s+(?:\w+\s+){0,3}?(?:lights?|lighting)(?:\s+yet)?\b", re.I), "lighting"),
     (re.compile(r"\b(?:don'?t|do\s+not|without|skip|no|never)\s+(?:\w+\s+){0,3}?(?:render(?:ing)?|preview)(?:\s+yet)?\b", re.I), "render"),
     (re.compile(r"\b(?:don'?t|do\s+not|without|skip|no|never)\s+(?:\w+\s+){0,3}?(?:export(?:ing)?|fbx|glb)(?:\s+yet)?\b", re.I), "export"),
-    (re.compile(r"\b(?:don'?t|do\s+not|without|skip|no|never)\s+(?:\w+\s+){0,3}?(?:animat(?:e|ion)|rig(?:ging)?)(?:\s+yet)?\b", re.I), "animation"),
     (re.compile(r"\b(?:keep\s+everything\s+else|keep\s+the\s+rest|keep\s+other\s+objects|only\s+delete|don'?t\s+clear\s+(?:the\s+)?scene)\b", re.I), "clear_scene"),
 ]
 
@@ -121,13 +120,6 @@ class ParsedIntent:
     wants_bake: bool = False
     bake_types: List[str] = field(default_factory=list)
     texture_resolution: int = 1024
-    wants_rig: bool = False
-    rig_preset: str = "spine_chain"
-    wants_animation: bool = False
-    animation_type: str = "turntable"
-    animation_frames: int = 120
-    animation_fps: int = 24
-    wants_bake_animation: bool = False
     wants_hardops: bool = False
     wants_boxcutter: bool = False
     boxcutter_spec: Dict[str, Any] = field(default_factory=dict)
@@ -567,20 +559,13 @@ class IntentUnderstandingEngine:
         wants_unwrap = bool("unwrap" in low or re.search(r"\buvs?\b", low) or "prepare" in low)
         wants_organize = bool(re.search(r"\b(?:organize|collection|prepare\s+(?:the\s+)?model)\b", low) or asset_type == "gaming_desk")
 
-        # Textures baking & Animation/Rigging
-        wants_bake = bool(re.search(r"\bbake\b", low) and not re.search(r"\bbake\s+anim", low))
+        # Textures baking
+        wants_bake = bool(re.search(r"\bbake\b", low))
         bake_types = [t for t in ("AO", "NORMAL", "ROUGHNESS", "DIFFUSE", "COMBINED") if re.search(rf"\b{t.lower()}\b", low)]
         if wants_bake and not bake_types:
             bake_types = ["AO", "NORMAL"]
         tr_m = re.search(r"\b(256|512|1024|2048)\s*(?:px)?\b", low)
         tex_res = int(tr_m.group(1)) if tr_m else 1024
-
-        wants_rig = bool(re.search(r"\b(?:rig|rigging|armature|skeleton)\b", low)) and "animation" not in exclusions
-        rig_preset = "biped_simple" if any(k in low for k in ("biped", "robot", "mech", "humanoid", "character", "human")) else ("turret_rig" if ("turret" in low or "tank" in low) else "spine_chain")
-        wants_anim = bool(re.search(r"\b(?:animate|animation|turntable|wave|hover|walk|idle|recoil|pulse)\b", low)) and "animation" not in exclusions
-        anim_type = next((k for k in ("wave", "hover", "turntable", "recoil", "pulse") if k in low), ("walk_bounce" if "walk" in low else ("idle_breathe" if "idle" in low else "turntable")))
-        fm = re.search(r"\b(\d+)\s*frames?\b", low)
-        fps_m = re.search(r"\b(\d+)\s*fps\b", low)
 
         cam_spec, light_spec, render_spec = ParameterResolver.resolve_camera_lighting_render(low, exclusions)
         if asset_type == "gaming_desk" and light_spec is None and ("rgb" in low or "lighting" in low) and "lighting" not in exclusions:
@@ -608,7 +593,7 @@ class IntentUnderstandingEngine:
             primary = "enhance_realism"
         elif "prepare" in low or wants_unwrap or wants_organize or needs_import:
             primary = "prepare_model"
-        elif wants_bake or wants_rig or wants_anim or cam_spec or light_spec:
+        elif wants_bake or cam_spec or light_spec:
             primary = "scene_action"
         elif target_hint and re.search(r"\b(?:continue|focus|select|work\s+on)\b", low):
             primary = "focus_target"
@@ -653,13 +638,6 @@ class IntentUnderstandingEngine:
             wants_bake=wants_bake,
             bake_types=bake_types,
             texture_resolution=tex_res,
-            wants_rig=wants_rig,
-            rig_preset=rig_preset,
-            wants_animation=wants_anim,
-            animation_type=anim_type,
-            animation_frames=int(fm.group(1)) if fm else 120,
-            animation_fps=int(fps_m.group(1)) if fps_m else 24,
-            wants_bake_animation=bool(re.search(r"\bbake\s+anim", low)),
             wants_hardops=bool(bevel_spec and bevel_spec.get("use_hardops")),
             wants_boxcutter=wants_boxcutter,
             boxcutter_spec=bc_spec,

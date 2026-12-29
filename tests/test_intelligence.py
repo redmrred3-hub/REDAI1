@@ -58,17 +58,13 @@ def test_conversational_assistant_advisory_inspect_and_compound_chain(isolated_c
     assert insp["plan"]["task_type"] == "inspect_asset"
     assert insp["inspection"]["geometry"]["has_uvs"] is True
 
-    # Animation + baking parameter extraction
-    anim_plan = isolated_core.understanding.analyze(
-        "Create a mech robot with biped rig armature, animate wave 72 frames at 30 fps, bake AO and normal maps 1024px"
+    # Baking parameter extraction (character/rig/animation features are out of scope)
+    bake_plan = isolated_core.understanding.analyze(
+        "Create a futuristic ground rover, bake AO and normal maps 1024px"
     )
-    assert anim_plan["parameters"]["wants_rig"] is True
-    assert anim_plan["parameters"]["rig_preset"] == "biped_simple"
-    assert anim_plan["parameters"]["wants_animation"] is True
-    assert anim_plan["parameters"]["animation_type"] == "wave"
-    assert anim_plan["parameters"]["animation_frames"] == 72
-    assert anim_plan["parameters"]["animation_fps"] == 30
-    assert anim_plan["parameters"]["wants_bake"] is True
-    assert "AO" in anim_plan["parameters"]["bake_types"]
-    assert "NORMAL" in anim_plan["parameters"]["bake_types"]
+    assert bake_plan["parameters"]["wants_bake"] is True
+    assert "AO" in bake_plan["parameters"]["bake_types"]
+    assert "NORMAL" in bake_plan["parameters"]["bake_types"]
+    assert "wants_rig" not in bake_plan["parameters"]
+    assert "wants_animation" not in bake_plan["parameters"]
     assert len(isolated_core.understanding.context.gradio_chat_messages()) >= 4

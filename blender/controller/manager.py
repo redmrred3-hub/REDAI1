@@ -10,10 +10,12 @@ from pathlib import Path
 import platform
 import shutil
 import subprocess
+import threading
 import time
 from typing import Any, Deque, Dict, List, Optional
 
 from blender.communication.client import BlenderSocketClient
+from blender.communication.result_check import OpStatus, evaluate_blender_result
 from blender.validation.schema import validate_blender_operation
 from core.exceptions import BlenderConnectionError
 
@@ -46,6 +48,7 @@ class BlenderController:
         self._process: Optional[subprocess.Popen] = None
         self._history: Deque[BlenderCommandRecord] = deque(maxlen=200)
         self._counter = 0
+        self._launch_lock = threading.Lock()
 
     def detect_blender(self) -> Dict[str, Any]:
         """Search explicit config, env var, PATH, standard install folders, and Windows Registry."""
@@ -170,6 +173,9 @@ class BlenderController:
                 recoverable=False,
             )
 
+        if self.core.config.environment == "kaggle":
+            headless = True
+
         bridge_script = self.core.config.path("repo_root") / "blender" / "communication" / "bridge_server.py"
         cmd = [detect["executable"]]
         if headless:
@@ -180,8 +186,6 @@ class BlenderController:
         env["RED_AI_BLENDER_HOST"] = "127.0.0.1"
         env["RED_AI_BLENDER_PORT"] = str(self.port)
         env.pop("RED_AI_BLENDER_TOKEN", None)
-        if self.core.config.environment == "kaggle":
-            headless = True
 
         self._process = subprocess.Popen(cmd, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         deadline = time.time() + wait_sec
@@ -206,6 +210,260 @@ class BlenderController:
             except subprocess.TimeoutExpired:
                 self._process.kill()
         self._process = None
+
+    def ensure_bridge(self, wait_sec: float = 30.0, headless: Optional[bool] = None) -> Dict[str, Any]:
+        """Return a connected bridge status, launching Blender headless first when needed.
+
+        Raises BlenderConnectionError with a clear code when Blender is not installed
+        or the bridge cannot be reached after launch.
+        """
+        if self.client.ping(connect_timeout=1.5):
+            return self.status()
+        detect = self.detect_blender()
+        if not detect["detected"]:
+            raise BlenderConnectionError(
+                "Blender executable not found on this machine. Install Blender 5.1.1 or set BLENDER_EXECUTABLE.",
+                code="BLENDER_NOT_INSTALLED",
+                recoverable=False,
+            )
+        with self._launch_lock:
+            if self.client.ping(connect_timeout=1.0):
+                return self.status()
+            use_headless = True if headless is None else bool(headless)
+            if self.core.config.environment == "kaggle":
+                use_headless = True
+            self.launch_blender(headless=use_headless, wait_sec=wait_sec)
+        return self.status()
+
+    def health_check(self, launch_if_needed: bool = True) -> Dict[str, Any]:
+        """Bridge health check: connection, version and a lightweight ping round trip."""
+        detect = self.detect_blender()
+        connected = self.client.ping(connect_timeout=1.5) is not None
+        if not connected and launch_if_needed and detect["detected"]:
+            try:
+                self.ensure_bridge()
+                connected = True
+            except Exception as exc:
+                return {
+                    "ok": False,
+                    "connected": False,
+                    "blender_detected": detect["detected"],
+                    "executable": detect["executable"],
+                    "version": detect["version"],
+                    "error": f"{type(exc).__name__}: {exc}",
+                }
+        return {
+            "ok": bool(connected),
+            "connected": bool(connected),
+            "blender_detected": detect["detected"],
+            "executable": detect["executable"],
+            "version": detect["version"],
+            "host": self.host,
+            "port": self.port,
+            "error": None if connected else "Blender bridge is not reachable.",
+        }
+
+    def process_mesh_in_blender(
+        self,
+        mesh_path: Path | str,
+        output_dir: Optional[Path | str] = None,
+        material_preset: str = "metal",
+        export_formats: Optional[List[str]] = None,
+        render_preview: bool = True,
+        light_rig: str = "studio_3point",
+        auto_smooth_deg: float = 35.0,
+        resolution: int = 640,
+        image_path: Optional[Path | str] = None,
+        bake_types: Optional[List[str]] = None,
+        texture_resolution: int = 1024,
+    ) -> Dict[str, Any]:
+        """Automated Blender processing with accurate completed/skipped/failed reporting.
+
+        Steps: import -> cleanup + normals -> UV unwrap -> material (image texture from a
+        reference image when supplied, otherwise a PBR preset) -> optional texture bake ->
+        verified exports (GLB/FBX/OBJ/STL) -> camera/lighting/preview render.
+        """
+        from core.presets import blender_material_preset
+        from engines.geometry.processor import validate_export_file
+
+        src = Path(mesh_path).expanduser().resolve()
+        if not src.is_file():
+            raise FileNotFoundError(f"Mesh not found: {src}")
+        out_dir = Path(output_dir) if output_dir else self.core.config.path("exports_dir") / "Blender"
+        out_dir.mkdir(parents=True, exist_ok=True)
+        formats = [str(f).lower().lstrip(".") for f in (export_formats or ["glb"])]
+        for fmt in formats:
+            if fmt not in {"glb", "fbx", "obj", "stl"}:
+                raise ValueError(f"Unsupported Blender export format '{fmt}'. Use glb, fbx, obj or stl.")
+        preset = blender_material_preset(material_preset)
+        reference_image = Path(image_path).expanduser().resolve() if image_path else None
+        if reference_image is not None and not reference_image.is_file():
+            raise FileNotFoundError(
+                f"Reference image not found: {reference_image}. "
+                "Provide an existing PNG, JPG, JPEG, or WEBP image."
+            )
+        started = time.perf_counter()
+        bridge = self.ensure_bridge()
+        steps: List[Dict[str, Any]] = []
+
+        def _step(action: str, params: Dict[str, Any], required: bool = False) -> Optional[Dict[str, Any]]:
+            try:
+                res = self.execute_operation({"action": action, "params": params})
+                status = evaluate_blender_result(res, action)
+                if status == OpStatus.FAILED:
+                    detail = (res or {}).get("error") or (res or {}).get("message") or "Blender returned an unsuccessful result."
+                    raise BlenderConnectionError(
+                        f"{action} failed: {detail}",
+                        code="BLENDER_EXECUTION_ERROR",
+                        recoverable=True,
+                    )
+                if status == OpStatus.NOT_EXECUTED:
+                    raise BlenderConnectionError(
+                        f"{action} returned no verifiable execution result.",
+                        code="BLENDER_EMPTY_RESULT",
+                        recoverable=True,
+                    )
+                steps.append({"action": action, "status": status})
+                return res if status == OpStatus.COMPLETED else None
+            except Exception as exc:
+                steps.append({"action": action, "status": "failed", "error": str(exc)})
+                if required:
+                    raise
+                return None
+
+        imported = _step("import_asset", {"filepath": str(src)}, required=True)
+        obj_name = (imported or {}).get("active_mesh")
+        if not obj_name:
+            raise BlenderConnectionError(
+                "Blender imported the mesh but did not report a mesh object.",
+                code="BLENDER_PROCESS_FAILED",
+                recoverable=True,
+            )
+        _step("cleanup_mesh", {"object_name": obj_name, "auto_smooth_deg": float(auto_smooth_deg)})
+        _step("unwrap_uvs", {"object_name": obj_name, "mode": "smart_project"})
+
+        material_name = None
+        texturing_mode = None
+        if reference_image is not None:
+            textured = _step(
+                "apply_image_texture",
+                {
+                    "object_name": obj_name,
+                    "material_name": f"RED_AI_{obj_name}_Image",
+                    "image": str(reference_image),
+                },
+            )
+            if textured:
+                material_name = textured.get("material_name")
+                texturing_mode = "reference_image"
+        if not material_name:
+            if reference_image is not None:
+                steps.append({"action": "apply_image_texture", "status": "skipped", "reason": "reference image texturing failed; using PBR preset"})
+            mat = _step("create_pbr_material", {"name": f"RED_AI_{obj_name}_Mat", "preset": preset}, required=True)
+            material_name = (mat or {}).get("material_name")
+            texturing_mode = f"pbr_preset:{preset}"
+        if material_name:
+            _step("assign_material", {"object_name": obj_name, "material_name": material_name})
+
+        bake_dir = None
+        if bake_types:
+            bake_dir = out_dir / f"{src.stem}_baked"
+            _step(
+                "bake_textures",
+                {
+                    "target": obj_name,
+                    "output_dir": str(bake_dir),
+                    "bake_types": [str(t).upper() for t in bake_types],
+                    "resolution": int(texture_resolution),
+                },
+            )
+        else:
+            steps.append({"action": "bake_textures", "status": "skipped", "reason": "not requested"})
+
+        exports: List[Dict[str, Any]] = []
+        export_failures: List[Dict[str, Any]] = []
+        for fmt in formats:
+            target = out_dir / f"{src.stem}_blender.{fmt}"
+            exported = _step("export_asset", {"filepath": str(target), "format": fmt, "object_name": obj_name})
+            if not exported:
+                export_failures.append({"format": fmt, "error": next((s.get("error") for s in steps if s["action"] == "export_asset" and s["status"] == "failed"), "export failed")})
+                continue
+            exported_path = Path(exported.get("filepath") or target)
+            validation = validate_export_file(exported_path)
+            if not validation["valid"]:
+                steps.append({"action": f"export_asset:{fmt}", "status": "failed", "error": validation["reason"]})
+                export_failures.append({"format": fmt, "error": validation["reason"]})
+                continue
+            exports.append({
+                "format": fmt,
+                "path": str(exported_path),
+                "size_bytes": exported_path.stat().st_size,
+                "validation": validation,
+            })
+
+        preview_path = None
+        if render_preview:
+            _step("setup_camera", {})
+            _step("setup_lighting", {"rig": light_rig})
+            preview_target = out_dir / f"{src.stem}_preview.png"
+            rendered = _step(
+                "render_preview",
+                {"filepath": str(preview_target), "resolution": int(resolution)},
+            )
+            if rendered and preview_target.is_file() and preview_target.stat().st_size > 0:
+                preview_path = str(preview_target)
+        else:
+            steps.append({"action": "render_preview", "status": "skipped", "reason": "not requested"})
+        if reference_image is None:
+            steps.append({"action": "apply_image_texture", "status": "skipped", "reason": "no reference image supplied"})
+
+        duration = round(time.perf_counter() - started, 2)
+        statuses = [s["status"] for s in steps]
+        ok = bool(exports) and not export_failures and "failed" not in statuses
+        result = {
+            "ok": ok,
+            "executed_live": True,
+            "object_name": obj_name,
+            "material_name": material_name,
+            "material_preset": preset,
+            "texturing_mode": texturing_mode,
+            "reference_image": str(reference_image) if reference_image else None,
+            "exports": exports,
+            "export_failures": export_failures,
+            "baked_maps_dir": str(bake_dir) if bake_dir and bake_dir.is_dir() else None,
+            "preview_path": preview_path,
+            "steps": steps,
+            "duration_sec": duration,
+            "bridge": bridge,
+        }
+        try:
+            from core.performance import record_performance
+            record_performance(
+                self.core,
+                "blender",
+                {
+                    "duration_sec": duration,
+                    "output": {
+                        "object": obj_name,
+                        "exports": [e["format"] for e in exports],
+                        "preview": bool(preview_path),
+                    },
+                },
+            )
+        except Exception:
+            pass
+        return result
+
+    def animate_object(
+        self,
+        object_name: str,
+        keyframes: List[Dict[str, Any]],
+    ) -> Dict[str, Any]:
+        """Create generic object transform keyframes (not a character animation workflow)."""
+        return self.execute_operation({
+            "action": "animate_object",
+            "params": {"object_name": object_name, "keyframes": keyframes},
+        })
 
     def execute_operation(
         self,
@@ -251,6 +509,13 @@ class BlenderController:
             self._history.append(rec)
             raise BlenderConnectionError(rec.error, code="BLENDER_EXECUTION_ERROR", recoverable=True)
 
+        verification_error = self._verify_operation_output(validated["action"], validated["params"], resp)
+        if verification_error:
+            rec.status = "failed"
+            rec.error = verification_error
+            self._history.append(rec)
+            raise BlenderConnectionError(verification_error, code="BLENDER_OUTPUT_INVALID", recoverable=True)
+
         rec.status = "executed"
         rec.result = resp
         self._history.append(rec)
@@ -258,6 +523,34 @@ class BlenderController:
             self.core.understanding.context.active_blender_object = resp["object_name"]
         self.core.logs.record_event("blender", validated["action"], "ok", resp)
         return resp
+
+    @staticmethod
+    def _verify_operation_output(action: str, params: Dict[str, Any], resp: Dict[str, Any]) -> Optional[str]:
+        """Reject a successful response when the operation produced no valid output."""
+        from engines.geometry.processor import validate_export_file
+
+        if action == "export_asset":
+            filepath = Path(str(resp.get("filepath") or params.get("filepath") or ""))
+            if params.get("return_base64"):
+                if not resp.get("file_data_base64"):
+                    return "export_asset reported success but returned no file data."
+            elif not filepath.is_file() or filepath.stat().st_size <= 0:
+                return f"export_asset reported success but no file exists at {filepath}."
+            validation = validate_export_file(filepath)
+            if not validation["valid"]:
+                return f"export_asset produced an invalid {params.get('format', '')} file: {validation['reason']}"
+        elif action == "render_preview":
+            filepath = Path(str(resp.get("filepath") or params.get("filepath") or ""))
+            if not filepath.is_file() or filepath.stat().st_size <= 0:
+                return f"render_preview reported success but no image exists at {filepath}."
+        elif action == "bake_textures":
+            out_dir = Path(str(params.get("output_dir") or ""))
+            if not out_dir.is_dir() or not any(out_dir.iterdir()):
+                return f"bake_textures reported success but no baked files were written to {out_dir}."
+        elif action == "import_asset":
+            if not resp.get("imported_objects") and not resp.get("active_mesh"):
+                return "import_asset reported success but no objects were imported."
+        return None
 
     def remap_cross_machine_operations(
         self,

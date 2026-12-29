@@ -29,19 +29,17 @@ ALLOWED_ACTIONS = {
     "build_procedural_prop",
     "import_asset",
     "transform_object",
+    "animate_object",
     "modify_geometry",
+    "cleanup_mesh",
     "hardops_workflow",
     "boxcutter_workflow",
     "create_pbr_material",
     "apply_pbr_textures",
+    "apply_image_texture",
     "assign_material",
     "unwrap_uvs",
     "bake_textures",
-    "create_armature",
-    "animate_object",
-    "apply_animation_clip",
-    "bake_animation",
-    "bake_export_character_animation",
     "setup_camera",
     "setup_lighting",
     "render_preview",
@@ -176,20 +174,6 @@ def _resolve_object(bpy, name: Optional[str]):
         return bpy.context.active_object
     meshes = [o for o in bpy.data.objects if o.type == "MESH"]
     return meshes[-1] if meshes else None
-
-def _associated_armature(obj):
-    """Return only an armature explicitly associated with a mesh object."""
-    if obj is None:
-        return None
-    parent = getattr(obj, "parent", None)
-    if parent is not None and getattr(parent, "type", None) == "ARMATURE":
-        return parent
-    for modifier in getattr(obj, "modifiers", ()):
-        if getattr(modifier, "type", None) == "ARMATURE":
-            armature = getattr(modifier, "object", None)
-            if armature is not None and getattr(armature, "type", None) == "ARMATURE":
-                return armature
-    return None
 
 
 def _select_only(bpy, obj) -> None:
@@ -595,6 +579,35 @@ def execute_bpy_action(action: str, params: Dict[str, Any], confirmed: bool = Fa
                 bpy.ops.object.modifier_apply(modifier=mod.name)
         return {"ok": True, "object_name": obj.name, "polygons": len(obj.data.polygons), "vertices": len(obj.data.vertices)}
 
+    if action == "cleanup_mesh":
+        obj = _resolve_object(bpy, params.get("object_name"))
+        if obj is None or obj.type != "MESH":
+            return {"ok": False, "error": "Mesh cleanup requires a target MESH object."}
+        _ensure_object_mode(bpy)
+        _select_only(bpy, obj)
+        before = {"vertices": len(obj.data.vertices), "polygons": len(obj.data.polygons)}
+        bpy.ops.object.mode_set(mode="EDIT")
+        bpy.ops.mesh.select_all(action="SELECT")
+        merge_distance = float(params.get("merge_distance", 0.0005))
+        if merge_distance > 0:
+            bpy.ops.mesh.remove_doubles(threshold=merge_distance)
+        if params.get("remove_loose", True):
+            bpy.ops.mesh.delete_loose()
+        if params.get("remove_degenerate", True):
+            bpy.ops.mesh.dissolve_degenerate(threshold=0.0001)
+        if params.get("fix_normals", True):
+            bpy.ops.mesh.normals_make_consistent(inside=False)
+        bpy.ops.object.mode_set(mode="OBJECT")
+        if params.get("shade_smooth", True):
+            _apply_auto_smooth(bpy, obj, float(params.get("auto_smooth_deg", 35.0)))
+        return {
+            "ok": True,
+            "object_name": obj.name,
+            "before": before,
+            "vertices": len(obj.data.vertices),
+            "polygons": len(obj.data.polygons),
+        }
+
     if action == "create_pbr_material":
         name = str(params.get("name", "RED_AI_Material"))
         preset = str(params.get("preset", "custom")).lower()
@@ -692,6 +705,74 @@ def execute_bpy_action(action: str, params: Dict[str, Any], confirmed: bool = Fa
             # Preserve the AO image in the node graph for downstream baking/export workflows.
             loaded["ao"].label = "RED AI Ambient Occlusion (Non-Color)"
         return {"ok": True, "object_name": obj.name, "material_name": mat.name, "maps_applied": sorted(loaded)}
+
+    if action == "apply_image_texture":
+        obj = _resolve_object(bpy, params.get("object_name"))
+        if obj is None or obj.type != "MESH":
+            return {"ok": False, "error": "Image-texture application requires a target MESH object."}
+        image_spec = params.get("image")
+        if isinstance(image_spec, dict):
+            transfer_dir = Path(tempfile.gettempdir()) / "redai_blender_bridge"
+            transfer_dir.mkdir(parents=True, exist_ok=True)
+            image_path = transfer_dir / Path(image_spec.get("filename") or "reference.png").name
+            try:
+                raw_image = base64.b64decode(str(image_spec.get("data_base64") or ""), validate=True)
+            except Exception:
+                return {"ok": False, "error": "Invalid reference image transfer payload."}
+            if len(raw_image) > 24 * 1024 * 1024:
+                return {"ok": False, "error": "Reference image exceeds the 24 MiB transfer limit."}
+            image_path.write_bytes(raw_image)
+        else:
+            image_path = Path(str(image_spec))
+        if not image_path.is_file():
+            return {"ok": False, "error": f"Reference image not found: {image_path}"}
+        material_name = str(params.get("material_name") or f"{obj.name}_ImageTexture")[:64]
+        mat = bpy.data.materials.get(material_name) or bpy.data.materials.new(name=material_name)
+        mat.use_nodes = True
+        if not obj.data.materials:
+            obj.data.materials.append(mat)
+        elif mat.name not in obj.data.materials:
+            obj.data.materials[0] = mat
+        nodes = mat.node_tree.nodes
+        links = mat.node_tree.links
+        bsdf = next((node for node in nodes if node.type == "BSDF_PRINCIPLED"), None)
+        if bsdf is None:
+            nodes.clear()
+            bsdf = nodes.new(type="ShaderNodeBsdfPrincipled")
+            output = nodes.new(type="ShaderNodeOutputMaterial")
+            links.new(bsdf.outputs["BSDF"], output.inputs["Surface"])
+        for old_node in [n for n in nodes if n.name.startswith("RED_AI_Reference_Texture")]:
+            nodes.remove(old_node)
+        image = bpy.data.images.load(str(image_path), check_existing=True)
+        tex = nodes.new(type="ShaderNodeTexImage")
+        tex.name = "RED_AI_Reference_Texture"
+        tex.label = "RED AI Reference Image"
+        tex.image = image
+        base_input = bsdf.inputs.get("Base Color")
+        if base_input is not None:
+            for link in list(base_input.links):
+                links.remove(link)
+            links.new(tex.outputs["Color"], base_input)
+        _set_principled_input(bsdf, ["Roughness"], float(params.get("roughness", 0.55)))
+        projection = str(params.get("projection", "uv")).lower()
+        if projection == "box":
+            coord = nodes.new(type="ShaderNodeTexCoord")
+            coord.name = "RED_AI_Reference_Coord"
+            mapping = nodes.new(type="ShaderNodeMapping")
+            mapping.name = "RED_AI_Reference_Mapping"
+            links.new(coord.outputs["Object"], mapping.inputs["Vector"])
+            links.new(mapping.outputs["Vector"], tex.inputs["Vector"])
+            if hasattr(tex, "projection"):
+                tex.projection = "BOX"
+            if hasattr(tex, "projection_blend"):
+                tex.projection_blend = 0.3
+        return {
+            "ok": True,
+            "object_name": obj.name,
+            "material_name": mat.name,
+            "image_path": str(image_path),
+            "projection": projection,
+        }
 
     if action == "assign_material":
         obj = _resolve_object(bpy, params.get("object_name"))
@@ -988,446 +1069,6 @@ def execute_bpy_action(action: str, params: Dict[str, Any], confirmed: bool = Fa
             _ensure_modifier_order(target)
         return {"ok": True, "object_name": target.name, "cutter": cutter.name, "workflow": wf, "side": side, "count": count}
 
-    if action == "create_armature":
-        requested_target = params.get("target") or params.get("object_name")
-        target = _resolve_object(bpy, requested_target)
-        if target is None and not requested_target:
-            active = bpy.context.view_layer.objects.active
-            target = active if active is not None and active.type == "MESH" else None
-        if requested_target and target is None:
-            return {"ok": False, "error": f"Armature target '{requested_target}' was not found; no active-object fallback was used."}
-        _ensure_object_mode(bpy)
-        if target is not None and target.type == "MESH":
-            bpy.context.view_layer.update()
-            pts = [target.matrix_world @ mathutils.Vector(c) for c in target.bound_box]
-            lo = mathutils.Vector((min(p.x for p in pts), min(p.y for p in pts), min(p.z for p in pts)))
-            hi = mathutils.Vector((max(p.x for p in pts), max(p.y for p in pts), max(p.z for p in pts)))
-            base = mathutils.Vector(((lo.x + hi.x) * 0.5, (lo.y + hi.y) * 0.5, lo.z))
-            span_z = max(hi.z - lo.z, 0.5)
-            span_x = max(hi.x - lo.x, 0.4)
-        else:
-            base = mathutils.Vector((0.0, 0.0, 0.0))
-            span_z, span_x = 2.0, 1.0
-
-        with _view3d_override(bpy):
-            bpy.ops.object.armature_add(enter_editmode=True, location=tuple(base))
-        arm = bpy.context.active_object
-        arm.name = str(params.get("name", "RED_AI_Armature"))
-        arm.show_in_front = True
-        preset = str(params.get("preset", "spine_chain")).lower()
-        if preset == "custom":
-            arm.location = (0.0, 0.0, 0.0)
-        ed = arm.data.edit_bones
-        ed.remove(ed[0])
-        if preset == "custom":
-            definitions = params.get("bone_definitions") or []
-            created = {}
-            for definition in definitions:
-                bone = ed.new(str(definition["name"]))
-                bone.head = tuple(float(v) for v in definition["head"])
-                bone.tail = tuple(float(v) for v in definition["tail"])
-                created[bone.name] = bone
-            for definition in definitions:
-                parent_name = definition.get("parent")
-                if parent_name:
-                    created[definition["name"]].parent = created[parent_name]
-        elif preset == "biped_simple":
-            pelvis = ed.new("Pelvis")
-            pelvis.head, pelvis.tail = (0.0, 0.0, span_z * 0.42), (0.0, 0.0, span_z * 0.56)
-            spine = ed.new("Spine")
-            spine.head, spine.tail, spine.parent = pelvis.tail, (0.0, 0.0, span_z * 0.78), pelvis
-            spine.use_connect = True
-            head = ed.new("Head")
-            head.head, head.tail, head.parent = spine.tail, (0.0, 0.0, span_z * 0.98), spine
-            head.use_connect = True
-            for side_sign, suffix in ((1.0, "L"), (-1.0, "R")):
-                arm_b = ed.new(f"Arm.{suffix}")
-                arm_b.head = (side_sign * span_x * 0.25, 0.0, span_z * 0.74)
-                arm_b.tail = (side_sign * span_x * 0.48, 0.0, span_z * 0.48)
-                arm_b.parent = spine
-                leg_b = ed.new(f"Leg.{suffix}")
-                leg_b.head = (side_sign * span_x * 0.14, 0.0, span_z * 0.42)
-                leg_b.tail = (side_sign * span_x * 0.14, 0.0, span_z * 0.02)
-                leg_b.parent = pelvis
-        else:
-            count = 1 if preset == "single_bone" else max(2, int(params.get("bones_count", 3)))
-            step = span_z / count
-            parent_b = None
-            for i in range(count):
-                b = ed.new(f"Bone_{i+1:02d}")
-                b.head = (0.0, 0.0, i * step)
-                b.tail = (0.0, 0.0, (i + 1) * step)
-                if parent_b is not None:
-                    b.parent = parent_b
-                    b.use_connect = True
-                parent_b = b
-        with _view3d_override(bpy):
-            bpy.ops.object.mode_set(mode="OBJECT")
-        bind = str(params.get("bind_weights", "AUTOMATIC")).upper()
-        weights_path = params.get("weights_path")
-        if target is not None and target.type == "MESH" and weights_path:
-            import numpy as np
-            weight_file = Path(str(weights_path)).resolve()
-            if not weight_file.is_file() or weight_file.suffix.lower() != ".npz" or weight_file.stat().st_size > 256 * 1024 * 1024:
-                return {"ok": False, "error": "Skinning weights file is missing, invalid, or exceeds 256 MiB."}
-            try:
-                with np.load(str(weight_file), allow_pickle=False) as bundle:
-                    weight_arrays = {str(key): np.asarray(bundle[key], dtype=np.float32) for key in bundle.files}
-                if set(weight_arrays) != {bone.name for bone in arm.data.bones}:
-                    return {"ok": False, "error": "Skinning weight names do not match the created armature bones."}
-                vertex_count = len(target.data.vertices)
-                for bone_name, values in weight_arrays.items():
-                    if values.ndim != 1 or len(values) != vertex_count:
-                        return {"ok": False, "error": f"Skinning weights for {bone_name} do not match mesh vertex count."}
-                    if not np.isfinite(values).all() or np.any(values < 0.0) or np.any(values > 1.0):
-                        return {"ok": False, "error": f"Skinning weights for {bone_name} contain invalid values."}
-                total = np.zeros(vertex_count, dtype=np.float32)
-                for values in weight_arrays.values():
-                    total += values
-                if vertex_count and not np.allclose(total, 1.0, atol=2e-3):
-                    return {"ok": False, "error": "Skinning weights must be normalized per vertex."}
-                for bone_name, values in weight_arrays.items():
-                    group = target.vertex_groups.new(name=bone_name)
-                    for vertex_index in np.flatnonzero(values > 1e-6):
-                        group.add([int(vertex_index)], float(values[vertex_index]), "REPLACE")
-                modifier = target.modifiers.new(name="RED_AI_Armature", type="ARMATURE")
-                modifier.object = arm
-                target.parent = arm
-                _select_only(bpy, target)
-                bound_method = "CUSTOM_WEIGHTS"
-            except Exception as exc:
-                return {"ok": False, "error": f"Could not apply custom skinning weights: {type(exc).__name__}: {exc}"}
-        elif target is not None and target.type == "MESH" and bind != "NONE":
-            _select_only(bpy, target)
-            arm.select_set(True)
-            bpy.context.view_layer.objects.active = arm
-            with _view3d_override(bpy):
-                bpy.ops.object.parent_set(type="ARMATURE_AUTO" if bind == "AUTOMATIC" else "ARMATURE_ENVELOPE")
-            bound_method = bind
-        else:
-            bound_method = "NONE"
-        return {"ok": True, "armature_name": arm.name, "bones": len(arm.data.bones), "bound_to": target.name if target else None, "preset": preset, "weight_binding": bound_method}
-
-    if action == "apply_animation_clip":
-        target_name = str(params.get("target") or params.get("object_name") or "").strip()
-        arm = bpy.data.objects.get(target_name) if target_name else None
-        if arm is None or arm.type != "ARMATURE":
-            return {"ok": False, "error": "apply_animation_clip requires a target armature."}
-        tracks = params.get("tracks") or {}
-        unknown = sorted(set(tracks) - {bone.name for bone in arm.data.bones})
-        if unknown:
-            return {"ok": False, "error": f"Animation references bones absent from the armature: {unknown[:8]}"}
-        if not tracks:
-            return {"ok": False, "error": "apply_animation_clip requires at least one bone track."}
-
-        scene = bpy.context.scene
-        frame_start = int(params.get("frame_start", 1))
-        fps = int(params.get("fps", 24))
-        action_name = str(params.get("action_name", "RED_AI_Animation"))[:64]
-        interpolation = str(params.get("interpolation", "LINEAR")).upper()
-        previous_action = arm.animation_data.action if arm.animation_data else None
-        previous_frame = scene.frame_current
-        previous_range = (scene.frame_start, scene.frame_end)
-        previous_fps = scene.render.fps
-        # Snapshot pose-channel state as well as the active action. Keyframe insertion
-        # can fail midway; restoring only the action would leave the visible pose
-        # and rotation modes changed even though the operation reported failure.
-        previous_pose_state = {
-            bone.name: (
-                bone.rotation_mode,
-                tuple(float(v) for v in bone.location),
-                tuple(float(v) for v in bone.rotation_quaternion),
-            )
-            for bone in arm.pose.bones
-            if bone.name in tracks
-        }
-        new_action = None
-        try:
-            arm.animation_data_create()
-            new_action = bpy.data.actions.new(name=action_name)
-            arm.animation_data.action = new_action
-            for bone_name, samples in tracks.items():
-                pose_bone = arm.pose.bones[bone_name]
-                pose_bone.rotation_mode = "QUATERNION"
-                for sample_index, sample in enumerate(samples):
-                    frame = frame_start + sample_index
-                    pose_bone.location = tuple(float(v) for v in sample[:3])
-                    pose_bone.rotation_quaternion = (float(sample[6]), float(sample[3]), float(sample[4]), float(sample[5]))
-                    pose_bone.keyframe_insert(data_path="location", frame=frame, group=bone_name)
-                    pose_bone.keyframe_insert(data_path="rotation_quaternion", frame=frame, group=bone_name)
-            for curve in _action_fcurves(new_action):
-                for key in curve.keyframe_points:
-                    key.interpolation = interpolation
-            scene.render.fps = fps
-            scene.frame_start = frame_start
-            scene.frame_end = frame_start + len(next(iter(tracks.values()))) - 1
-            scene.frame_set(frame_start)
-        except Exception as exc:
-            arm.animation_data.action = previous_action
-            for bone_name, (rotation_mode, location, rotation_quaternion) in previous_pose_state.items():
-                pose_bone = arm.pose.bones.get(bone_name)
-                if pose_bone is not None:
-                    pose_bone.rotation_mode = rotation_mode
-                    pose_bone.location = location
-                    pose_bone.rotation_quaternion = rotation_quaternion
-            scene.render.fps = previous_fps
-            scene.frame_start, scene.frame_end = previous_range
-            scene.frame_set(previous_frame)
-            if new_action is not None and new_action.users == 0:
-                bpy.data.actions.remove(new_action)
-            return {"ok": False, "error": f"Animation clip application failed; prior action and scene timing were restored: {exc}"}
-
-        return {"ok": True, "armature_name": arm.name, "action_name": new_action.name,
-                "bone_tracks": len(tracks), "frame_start": scene.frame_start,
-                "frame_end": scene.frame_end, "fps": scene.render.fps}
-
-    if action == "animate_object":
-        scene = bpy.context.scene
-        f_start = max(1, int(params.get("frame_start", 1)))
-        f_end = max(f_start + 8, int(params.get("frame_end", 120)))
-        fps = max(12, int(params.get("fps", 24)))
-        scene.frame_start = f_start
-        scene.frame_end = f_end
-        scene.render.fps = fps
-        obj = _resolve_object(bpy, params.get("target") or params.get("object_name"))
-        if obj is None:
-            return {"ok": False, "error": "No object or armature to animate."}
-        preset = str(params.get("preset", "turntable")).lower()
-        axis_idx = {"X": 0, "Y": 1, "Z": 2}[str(params.get("axis", "Z")).upper()]
-        amp = float(params.get("amplitude", 1.0))
-        mid = (f_start + f_end) // 2
-        if preset == "turntable":
-            obj.rotation_mode = "XYZ"
-            base = list(obj.rotation_euler)
-            scene.frame_set(f_start)
-            obj.rotation_euler = tuple(base)
-            obj.keyframe_insert(data_path="rotation_euler", index=axis_idx, frame=f_start)
-            scene.frame_set(f_end)
-            end = list(base)
-            end[axis_idx] += 2.0 * math.pi
-            obj.rotation_euler = tuple(end)
-            obj.keyframe_insert(data_path="rotation_euler", index=axis_idx, frame=f_end)
-            if obj.animation_data and obj.animation_data.action:
-                for fc in _action_fcurves(obj.animation_data.action):
-                    for kp in fc.keyframe_points:
-                        kp.interpolation = "LINEAR"
-        elif preset in {"hover", "idle_breathe", "walk_bounce"}:
-            base_loc = list(obj.location)
-            base_scale = list(obj.scale)
-            delta_z = (0.28 if preset == "hover" else (0.14 if preset == "walk_bounce" else 0.04)) * amp
-            cycles = 2 if preset == "walk_bounce" else 1
-            for k in range(cycles * 2 + 1):
-                fr = f_start + int(round((f_end - f_start) * (k / (cycles * 2))))
-                scene.frame_set(fr)
-                up = (k % 2 == 1)
-                obj.location = (base_loc[0], base_loc[1], base_loc[2] + (delta_z if up else 0.0))
-                obj.keyframe_insert(data_path="location", frame=fr)
-                if preset == "idle_breathe":
-                    s_mul = 1.0 + (0.04 * amp if up else 0.0)
-                    obj.scale = (base_scale[0] * s_mul, base_scale[1] * s_mul, base_scale[2] * s_mul)
-                    obj.keyframe_insert(data_path="scale", frame=fr)
-        elif preset in {"wave", "recoil", "pulse"}:
-            target_obj = obj
-            if obj.type != "ARMATURE" and preset == "wave":
-                associated_armature = _associated_armature(obj)
-                if associated_armature is not None:
-                    target_obj = associated_armature
-            if target_obj.type == "ARMATURE" and target_obj.pose and len(target_obj.pose.bones):
-                requested_bone = str(params.get("bone_name", "")).strip()
-                pb = target_obj.pose.bones.get(requested_bone) if requested_bone else target_obj.pose.bones[-1]
-                if pb is None:
-                    return {"ok": False, "error": f"Requested animation bone '{requested_bone}' was not found on armature '{target_obj.name}'."}
-                pb.rotation_mode = "XYZ"
-                for k, angle_deg in enumerate((0.0, 42.0 * amp, -20.0 * amp, 38.0 * amp, 0.0)):
-                    fr = f_start + int(round((f_end - f_start) * (k / 4)))
-                    scene.frame_set(fr)
-                    pb.rotation_euler = (math.radians(angle_deg), 0.0, 0.0)
-                    pb.keyframe_insert(data_path="rotation_euler", frame=fr)
-            else:
-                base_rot = list(obj.rotation_euler)
-                base_scale = list(obj.scale)
-                for k, mult in enumerate((0.0, 1.0, 0.0, -0.5, 0.0)):
-                    fr = f_start + int(round((f_end - f_start) * (k / 4)))
-                    scene.frame_set(fr)
-                    if preset == "pulse":
-                        s = 1.0 + 0.12 * abs(mult) * amp
-                        obj.scale = (base_scale[0] * s, base_scale[1] * s, base_scale[2] * s)
-                        obj.keyframe_insert(data_path="scale", frame=fr)
-                    else:
-                        r = list(base_rot)
-                        r[axis_idx] += math.radians(28.0 * mult * amp)
-                        obj.rotation_euler = tuple(r)
-                        obj.keyframe_insert(data_path="rotation_euler", frame=fr)
-        scene.frame_set(f_start)
-        return {"ok": True, "object_name": obj.name, "preset": preset, "frames": [f_start, f_end], "fps": fps}
-
-    if action == "bake_export_character_animation":
-        # Explicit, single-operation path for a retargeted RED AI clip:
-        # key the target armature, bake evaluated pose, then export only its
-        # associated skinned meshes and armature (never unrelated scene objects).
-        target_name = str(params.get("target") or params.get("object_name") or "").strip()
-        arm = bpy.data.objects.get(target_name) if target_name else None
-        if arm is None or arm.type != "ARMATURE":
-            return {"ok": False, "error": "A named target armature is required."}
-        tracks = params.get("tracks") or {}
-        if not isinstance(tracks, dict) or not tracks:
-            return {"ok": False, "error": "Non-empty per-bone animation tracks are required."}
-        unknown = sorted(set(tracks) - {bone.name for bone in arm.data.bones})
-        if unknown:
-            return {"ok": False, "error": f"Animation references bones absent from the target armature: {unknown[:8]}"}
-        frame_start = int(params.get("frame_start", 1))
-        fps = int(params.get("fps", 30))
-        fmt = str(params.get("format", "glb")).lower()
-        raw_filepath = str(params.get("filepath") or "").strip()
-        if fmt not in {"glb", "fbx"} or not raw_filepath:
-            return {"ok": False, "error": "Specify a .glb or .fbx output filepath and supported format."}
-        requested = Path(raw_filepath).expanduser()
-        if requested.suffix.lower() != f".{fmt}":
-            return {"ok": False, "error": f"Output extension must match the selected {fmt.upper()} format."}
-        if frame_start < 1 or not 1 <= fps <= 120:
-            return {"ok": False, "error": "Frame start must be positive and FPS must be between 1 and 120."}
-        sample_counts = {len(samples) for samples in tracks.values() if isinstance(samples, (list, tuple))}
-        if len(sample_counts) != 1 or not sample_counts or next(iter(sample_counts)) < 2:
-            return {"ok": False, "error": "All bone tracks must contain the same number of at least two samples."}
-        frame_end = frame_start + next(iter(sample_counts)) - 1
-        for bone_name, samples in tracks.items():
-            if not isinstance(samples, (list, tuple)):
-                return {"ok": False, "error": f"Track for {bone_name} is not a sample list."}
-            for sample in samples:
-                if not isinstance(sample, (list, tuple)) or len(sample) < 7:
-                    return {"ok": False, "error": f"Track for {bone_name} contains an invalid transform sample."}
-                if not all(math.isfinite(float(v)) for v in sample[:7]):
-                    return {"ok": False, "error": f"Track for {bone_name} contains non-finite transform values."}
-        meshes = []
-        for candidate in bpy.data.objects:
-            if candidate.type != "MESH":
-                continue
-            if candidate.parent == arm or any(
-                modifier.type == "ARMATURE" and modifier.object == arm
-                for modifier in candidate.modifiers
-            ):
-                meshes.append(candidate)
-        if not meshes:
-            return {"ok": False, "error": "No skinned mesh is associated with the target armature."}
-        scene = bpy.context.scene
-        previous_action = arm.animation_data.action if arm.animation_data else None
-        previous_frame = scene.frame_current
-        previous_range = (scene.frame_start, scene.frame_end)
-        previous_fps = scene.render.fps
-        previous_selected = list(bpy.context.selected_objects)
-        previous_active = bpy.context.view_layer.objects.active
-        created_action = None
-        output = None
-        try:
-            arm.animation_data_create()
-            created_action = bpy.data.actions.new(name=str(params.get("action_name", "RED_AI_Retargeted"))[:64])
-            arm.animation_data.action = created_action
-            for bone_name, samples in tracks.items():
-                pose_bone = arm.pose.bones.get(bone_name)
-                if pose_bone is None:
-                    raise ValueError(f"Pose bone '{bone_name}' is missing.")
-                pose_bone.rotation_mode = "QUATERNION"
-                for offset, sample in enumerate(samples):
-                    frame = frame_start + offset
-                    pose_bone.location = tuple(float(v) for v in sample[:3])
-                    # RED AI stores quaternion as XYZW; Blender expects WXYZ.
-                    pose_bone.rotation_quaternion = (float(sample[6]), float(sample[3]), float(sample[4]), float(sample[5]))
-                    pose_bone.keyframe_insert(data_path="location", frame=frame, group=bone_name)
-                    pose_bone.keyframe_insert(data_path="rotation_quaternion", frame=frame, group=bone_name)
-            scene.render.fps = fps
-            scene.frame_start, scene.frame_end = frame_start, frame_end
-            _ensure_object_mode(bpy)
-            _select_only(bpy, arm)
-            with _view3d_override(bpy):
-                bpy.ops.object.mode_set(mode="POSE")
-                bpy.ops.pose.select_all(action="SELECT")
-                bpy.ops.nla.bake(
-                    frame_start=frame_start, frame_end=frame_end,
-                    only_selected=True, visual_keying=True,
-                    clear_constraints=False, use_current_action=True,
-                    bake_types={"POSE"},
-                )
-                bpy.ops.object.mode_set(mode="OBJECT")
-            bpy.context.view_layer.update()
-            scene.frame_set(frame_start)
-            export_set = [arm] + meshes
-            bpy.ops.object.select_all(action="DESELECT")
-            for item in export_set:
-                item.select_set(True)
-            bpy.context.view_layer.objects.active = arm
-            requested.parent.mkdir(parents=True, exist_ok=True)
-            output = requested
-            suffix = 2
-            while output.exists():
-                output = requested.with_name(f"{requested.stem}_{suffix}{requested.suffix}")
-                suffix += 1
-            if fmt == "glb":
-                bpy.ops.export_scene.gltf(
-                    filepath=str(output), export_format="GLB",
-                    use_selection=True, export_animations=True,
-                    export_skins=True, export_morph=True,
-                )
-            else:
-                bpy.ops.export_scene.fbx(
-                    filepath=str(output), use_selection=True,
-                    apply_scale_options="FBX_SCALE_ALL", apply_unit_scale=True,
-                    axis_forward="-Z", axis_up="Y", mesh_smooth_type="FACE",
-                    add_leaf_bones=False, bake_anim=True,
-                    bake_anim_use_all_actions=False, bake_anim_simplify_factor=0.0,
-                )
-            if not output.is_file() or output.stat().st_size <= 0:
-                raise RuntimeError("Blender export did not create a non-empty animation file.")
-            return {
-                "ok": True, "filepath": str(output), "format": fmt,
-                "armature": arm.name, "skinned_meshes": [mesh.name for mesh in meshes],
-                "action": created_action.name, "frame_range": [frame_start, frame_end],
-                "fps": fps, "size_bytes": output.stat().st_size,
-                "note": "Exported selected skinned meshes and armature with baked animation. Runtime import into the target application remains to be verified.",
-            }
-        except Exception as exc:
-            if output is not None:
-                try:
-                    output.unlink(missing_ok=True)
-                except OSError:
-                    pass
-            if arm.animation_data:
-                arm.animation_data.action = previous_action
-            scene.render.fps = previous_fps
-            scene.frame_start, scene.frame_end = previous_range
-            scene.frame_set(previous_frame)
-            if created_action is not None and created_action.users == 0:
-                bpy.data.actions.remove(created_action)
-            return {"ok": False, "error": f"Character animation bake/export failed; previous action and scene timing were restored: {type(exc).__name__}: {exc}"}
-        finally:
-            _ensure_object_mode(bpy)
-            bpy.ops.object.select_all(action="DESELECT")
-            for item in previous_selected:
-                if item.name in bpy.data.objects:
-                    item.select_set(True)
-            if previous_active is not None and previous_active.name in bpy.data.objects:
-                bpy.context.view_layer.objects.active = previous_active
-
-    if action == "bake_animation":
-        obj = _resolve_object(bpy, params.get("target") or params.get("object_name"))
-        if obj is None:
-            return {"ok": False, "error": "No object/armature to bake animation for."}
-        _ensure_object_mode(bpy)
-        _select_only(bpy, obj)
-        f_start = max(1, int(params.get("frame_start", bpy.context.scene.frame_start)))
-        f_end = max(f_start + 1, int(params.get("frame_end", bpy.context.scene.frame_end)))
-        bake_types = {"POSE", "OBJECT"} if obj.type == "ARMATURE" else {"OBJECT"}
-        with _view3d_override(bpy):
-            bpy.ops.nla.bake(
-                frame_start=f_start,
-                frame_end=f_end,
-                only_selected=True,
-                visual_keying=True,
-                clear_constraints=bool(params.get("clear_constraints", False)),
-                use_current_action=True,
-                bake_types=bake_types,
-            )
-        return {"ok": True, "object_name": obj.name, "baked_frames": [f_start, f_end], "bake_types": sorted(bake_types)}
-
     if action == "bake_textures":
         requested_target = params.get("target") or params.get("object_name")
         obj = _resolve_object(bpy, requested_target)
@@ -1525,14 +1166,38 @@ def execute_bpy_action(action: str, params: Dict[str, Any], confirmed: bool = Fa
         if not any(o.type == "LIGHT" for o in scene.objects):
             execute_bpy_action("setup_lighting", {"rig": "studio_3point", "energy": 1200.0})
         engines = [e.identifier for e in scene.render.bl_rna.properties["engine"].enum_items]
-        scene.render.engine = "BLENDER_EEVEE_NEXT" if "BLENDER_EEVEE_NEXT" in engines else ("BLENDER_EEVEE" if "BLENDER_EEVEE" in engines else "CYCLES")
-        res = int(params.get("resolution", 768))
+        background = bool(getattr(bpy.app, "background", False))
+        if background or params.get("use_cycles"):
+            order = ("CYCLES", "BLENDER_EEVEE_NEXT", "BLENDER_EEVEE")
+        else:
+            order = ("BLENDER_EEVEE_NEXT", "BLENDER_EEVEE", "CYCLES")
+        candidates = []
+        for want in order:
+            if want in engines and want not in candidates:
+                candidates.append(want)
+        if not candidates:
+            candidates = engines[:1]
+        res = int(params.get("resolution", 640))
         scene.render.resolution_x = scene.render.resolution_y = res
         scene.render.resolution_percentage = 100
         scene.render.image_settings.file_format = "PNG"
         scene.render.filepath = str(fp)
-        bpy.ops.render.render(write_still=True)
-        return {"ok": True, "filepath": str(fp), "engine": scene.render.engine, "size_bytes": fp.stat().st_size if fp.is_file() else 0}
+        samples = max(4, min(256, int(params.get("samples", 24))))
+        last_error = None
+        for engine in candidates:
+            try:
+                scene.render.engine = engine
+                if engine == "CYCLES":
+                    scene.cycles.samples = samples
+                    scene.cycles.device = str(params.get("cycles_device", "CPU")).upper()
+                bpy.ops.render.render(write_still=True)
+                if fp.is_file() and fp.stat().st_size > 0:
+                    return {"ok": True, "filepath": str(fp), "engine": engine, "size_bytes": fp.stat().st_size}
+                last_error = f"{engine} produced no image file."
+            except Exception as exc:
+                last_error = f"{engine}: {type(exc).__name__}: {exc}"
+                continue
+        return {"ok": False, "error": f"Render failed on all available engines ({last_error})."}
 
     if action == "export_asset":
         requested_filepath = Path(str(params["filepath"]))
@@ -1547,10 +1212,17 @@ def execute_bpy_action(action: str, params: Dict[str, Any], confirmed: bool = Fa
             filepath = requested_filepath.with_name(f"{requested_filepath.stem}_{suffix}{requested_filepath.suffix}")
             suffix += 1
         fmt = str(params.get("format", filepath.suffix.lstrip("."))).lower()
+        selected_only = bool(params.get("selected_only", False))
+        if params.get("object_name"):
+            target_obj = _resolve_object(bpy, params.get("object_name"))
+            if target_obj is None:
+                return {"ok": False, "error": f"export_asset object not found: {params.get('object_name')}"}
+            _select_only(bpy, target_obj)
+            selected_only = True
         if fmt == "fbx":
-            bpy.ops.export_scene.fbx(
+            fbx_kwargs = dict(
                 filepath=str(filepath),
-                use_selection=False,
+                use_selection=selected_only,
                 apply_scale_options="FBX_SCALE_ALL",
                 apply_unit_scale=True,
                 axis_forward="-Z",
@@ -1560,23 +1232,43 @@ def execute_bpy_action(action: str, params: Dict[str, Any], confirmed: bool = Fa
                 bake_anim=True,
                 bake_anim_use_all_actions=True,
                 bake_anim_simplify_factor=0.0,
+                path_mode="COPY",
+                embed_textures=True,
             )
+            try:
+                bpy.ops.export_scene.fbx(**fbx_kwargs)
+            except TypeError:
+                fbx_kwargs.pop("embed_textures", None)
+                bpy.ops.export_scene.fbx(**fbx_kwargs)
         elif fmt in {"glb", "gltf"}:
-            bpy.ops.export_scene.gltf(
+            gltf_kwargs = dict(
                 filepath=str(filepath),
                 export_format="GLB" if fmt == "glb" else "GLTF_SEPARATE",
-                export_animations=True,
+                        use_selection=selected_only,
             )
+            try:
+                bpy.ops.export_scene.gltf(**gltf_kwargs)
+            except TypeError:
+                gltf_kwargs.pop("use_selection", None)
+                bpy.ops.export_scene.gltf(**gltf_kwargs)
         elif fmt == "obj":
             if hasattr(bpy.ops.wm, "obj_export"):
-                bpy.ops.wm.obj_export(filepath=str(filepath))
+                obj_kwargs = dict(filepath=str(filepath), export_materials=True, path_mode="COPY", export_selected_objects=selected_only)
+                try:
+                    bpy.ops.wm.obj_export(**obj_kwargs)
+                except TypeError:
+                    bpy.ops.wm.obj_export(filepath=str(filepath))
             else:
-                bpy.ops.export_scene.obj(filepath=str(filepath))
+                bpy.ops.export_scene.obj(filepath=str(filepath), use_selection=selected_only)
         elif fmt == "stl":
             if hasattr(bpy.ops.wm, "stl_export"):
-                bpy.ops.wm.stl_export(filepath=str(filepath))
+                stl_kwargs = dict(filepath=str(filepath), export_selected_objects=selected_only)
+                try:
+                    bpy.ops.wm.stl_export(**stl_kwargs)
+                except TypeError:
+                    bpy.ops.wm.stl_export(filepath=str(filepath))
             else:
-                bpy.ops.export_mesh.stl(filepath=str(filepath))
+                bpy.ops.export_mesh.stl(filepath=str(filepath), use_selection=selected_only)
         else:
             return {"ok": False, "error": f"Unsupported export format: {fmt}"}
         result = {"ok": True, "filepath": str(filepath), "size_bytes": filepath.stat().st_size if filepath.exists() else 0}
@@ -1586,6 +1278,45 @@ def execute_bpy_action(action: str, params: Dict[str, Any], confirmed: bool = Fa
             result["file_data_base64"] = base64.b64encode(filepath.read_bytes()).decode("ascii")
             result["filename"] = filepath.name
         return result
+
+    if action == "animate_object":
+        obj = _resolve_object(bpy, params.get("object_name"))
+        if obj is None:
+            return {"ok": False, "error": "Animation target object was not found."}
+        keyframes = params.get("keyframes") or []
+        if not keyframes:
+            return {"ok": False, "error": "animate_object requires at least one keyframe."}
+        _ensure_object_mode(bpy)
+        previous_frame = int(bpy.context.scene.frame_current)
+        inserted = 0
+        try:
+            for item in keyframes:
+                frame = int(item["frame"])
+                if frame < 0:
+                    return {"ok": False, "error": "Animation frame numbers must be non-negative."}
+                bpy.context.scene.frame_set(frame)
+                if "location" in item:
+                    obj.location = tuple(float(v) for v in item["location"])
+                    obj.keyframe_insert(data_path="location", frame=frame, group="RED AI Object Motion")
+                    inserted += 1
+                if "rotation_deg" in item:
+                    obj.rotation_mode = "XYZ"
+                    obj.rotation_euler = tuple(math.radians(float(v)) for v in item["rotation_deg"])
+                    obj.keyframe_insert(data_path="rotation_euler", frame=frame, group="RED AI Object Motion")
+                    inserted += 1
+                if "scale" in item:
+                    obj.scale = tuple(float(v) for v in item["scale"])
+                    obj.keyframe_insert(data_path="scale", frame=frame, group="RED AI Object Motion")
+                    inserted += 1
+            if inserted == 0:
+                return {"ok": False, "error": "Keyframes contained no location, rotation_deg, or scale channels."}
+            scene = bpy.context.scene
+            scene.frame_start = min(scene.frame_start, min(int(k["frame"]) for k in keyframes))
+            scene.frame_end = max(scene.frame_end, max(int(k["frame"]) for k in keyframes))
+            return {"ok": True, "object_name": obj.name, "keyframes": len(keyframes), "channels_inserted": inserted,
+                    "frame_start": scene.frame_start, "frame_end": scene.frame_end}
+        finally:
+            bpy.context.scene.frame_set(previous_frame)
 
     if action == "delete_object":
         if not confirmed:

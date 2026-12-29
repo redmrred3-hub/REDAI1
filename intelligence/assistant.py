@@ -153,14 +153,14 @@ class RedAIAssistant:
                 "- **Baking & Textures:** RED AI bakes geometric Ambient Occlusion + edge-curvature wear into Albedo/ORM/Normal GLB maps on CPU, or runs real Blender Cycles `AO`/`NORMAL`/`ROUGHNESS`/`COMBINED` baking when Blender 5.1 is connected."
             )
 
-        if any(k in lower for k in ("poly", "optimize", "topology", "lod", "fbx", "glb", "rig", "anim", "turntable")):
+        if any(k in lower for k in ("poly", "optimize", "topology", "lod", "fbx", "glb")):
             parts.append(
-                "- **Mesh & Animation Guidance:** inspect topology, keep UVs clean, choose an interchange format such as GLB or FBX, and bake armature/turntable actions in Blender before export."
+                "- **Mesh Guidance:** inspect topology, keep UVs clean, choose an interchange format such as GLB or FBX, and bake textures in Blender before export."
             )
 
         if any(k in lower for k in ("blender", "scene", "lighting", "camera", "hops", "hard ops", "boxcutter")):
             parts.append(
-                "- **Blender 5.1 Commands:** Tell me things like `Rig spine armature and animate turntable 120 frames`, `Bake AO and normal maps`, `Hard Ops bevel finish and BoxCutter vents`, or `Render a preview PNG and export FBX`."
+                "- **Blender 5.1 Commands:** Tell me things like `Clean the mesh and unwrap UVs`, `Bake AO and normal maps`, `Hard Ops bevel finish and BoxCutter vents`, or `Render a preview PNG and export FBX`."
             )
 
         if active_mesh:

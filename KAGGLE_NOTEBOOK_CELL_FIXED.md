@@ -4,8 +4,8 @@
 # ─── RED AI CORE — Kaggle Launcher (Robust) ───
 import subprocess, sys, os, threading, time, glob
 
-REPO_URL = "https://github.com/redmrred3-hub/REDAI.git"
-REPO_DIR = "/kaggle/working/REDAI"
+REPO_URL = "https://github.com/redmrred3-hub/REDAI1.git"
+REPO_DIR = "/kaggle/working/REDAI1"
 
 # 1. Clone / update repo
 if not os.path.isdir(REPO_DIR):

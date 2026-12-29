@@ -1,6 +1,6 @@
 # RED AI CORE
 
-**RED AI** is a modular AI-powered 3D creation, mesh processing, PBR material generation, character animation, and Blender 5.1 automation platform. It exports standard GLB/FBX/OBJ/STL files for manual import into other applications.
+**RED AI** is a modular AI-powered 3D creation, mesh processing, PBR material generation, and Blender 5.1 automation platform. It focuses on general 3D creation and exports standard GLB/FBX/OBJ/STL files for manual import into other applications.
 
 ---
 
@@ -15,21 +15,13 @@
 | **5** | 3D Geometry Engine | [engines/geometry/](engines/geometry/) | Mesh inspection, NaN/floater/degenerate repair, normal fixing, UV generation (`xatlas` / box projection), vertex AO & curvature baking, decimation, validated GLB/OBJ/PLY/STL export |
 | **6** | PBR Texture & Material Engine | [engines/texture/](engines/texture/) | Staged `Hunyuan3D-Paint` adapter + UV-space geometric AO/curvature raster baker + PBR map generator & `pygltflib` GLB packer + Cycles baking |
 | **7** | Browser Studio & Gradio UI | [browser/](browser/) | Classic light Gradio Studio (`browser/app.py`, default launcher) + FastAPI service (`browser/server.py`) with multi-mesh/node GLB 3D viewport |
-| **8** | Blender 5.1 Intelligence | [blender/operations/](blender/operations/), [blender/validation/](blender/validation/) | Natural-language → allowlisted `bpy` actions: Hard Ops/BoxCutter workflows, armature rigging, keyframe & NLA animation baking, Cycles AO/Normal/Combined baking, preview rendering, and standard FBX/GLB export |
+| **8** | Blender 5.1 Intelligence | [blender/operations/](blender/operations/), [blender/validation/](blender/validation/) | Natural-language → allowlisted `bpy` actions: mesh cleanup, UV unwrap, PBR/image-texture materials, Hard Ops/BoxCutter workflows, Cycles AO/Normal/Combined baking, preview rendering, and standard GLB/FBX/OBJ/STL export |
 | **9** | Blender 5.1 Controller & Bridge | [blender/controller/](blender/controller/), [blender/communication/](blender/communication/) | Blender detection, TCP JSON socket bridge (`bpy.app.timers` main-thread execution), headless/GUI launch, queue & recovery |
 | **10** | Standard Asset Export | Blender bridge export actions | GLB, FBX, OBJ, and STL files; external application import is user-controlled |
 | **11** | Model Library | [model_library/](model_library/) | SQLite catalog + JSON sidecars, project folders, SHA256 asset metadata, search, export history |
 | **12** | Automation & Recovery | [storage/](storage/) | Atomic checkpoints, explicit SHA256-verified ZIP backups, Zip-Slip-safe restore, Kaggle temporary 20 GB disk monitoring |
 
 ---
-
-## Character and AI Motion Tools
-
-The optional Character & Motion Studio connects:
-- [Humanoit](https://github.com/azakhary/humanoit) for editable character authoring and rigged GLB export.
-- [kimodo.cpp](https://github.com/localai-org/kimodo.cpp) for text-prompted human/robot skeleton motion.
-
-RED AI can inspect configured installations, explicitly launch the local editors, import a Humanoit rigged GLB into the asset library, and import/retarget a Kimodo skeleton-animation GLB onto a Humanoit skin hierarchy. The retargeted clip is registered in RED AI's animation engine; final skinned GLB/FBX baking still uses the existing Blender export stage. Setup, model downloads and motion generation are user-initiated. See [Character & Motion Integration](docs/CHARACTER_AND_MOTION_INTEGRATION.md).
 
 ## Current Build Status
 
@@ -47,7 +39,7 @@ subprocess.run([
     "import urllib.request; print('Python ready')"
 ], check=True)
 PY
-!git clone --branch main https://github.com/redmrred3-hub/REDAI1.git /kaggle/working/REDAI1
+!git clone --branch new-things https://github.com/redmrred3-hub/REDAI1.git /kaggle/working/REDAI1
 %cd /kaggle/working/REDAI1
 !python scripts/kaggle_preflight.py
 ```
@@ -102,10 +94,10 @@ blender --python blender\communication\bridge_server.py
 
 ## CPU regression suites
 
-The terrain, rigging, and animation regression tests are wired into GitHub Actions. They can also be run manually from the repository root:
+The regression tests are wired into GitHub Actions. They can also be run manually from the repository root:
 
 ```bash
-python -m pytest -q tests/test_terrain_engine.py tests/test_animation_engine.py
+python -m pytest -q tests/test_terrain_engine.py
 ```
 
 These checks do not replace the final user-run Kaggle GPU inference and live Blender bridge checks. External application imports are performed manually by the user.

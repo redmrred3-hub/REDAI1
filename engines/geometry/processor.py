@@ -4,6 +4,7 @@ from __future__ import annotations
 import os
 
 import logging
+import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -13,6 +14,53 @@ import trimesh
 from core.exceptions import ValidationError
 
 log = logging.getLogger("red_ai.geometry")
+
+
+def validate_export_file(path: Path | str) -> Dict[str, Any]:
+    """Validate an exported 3D file: exists, non-empty, and parseable geometry."""
+    out = Path(path)
+    fmt = out.suffix.lower().lstrip(".")
+    result: Dict[str, Any] = {
+        "path": str(out),
+        "format": fmt,
+        "valid": False,
+        "size_bytes": out.stat().st_size if out.is_file() else 0,
+        "vertices": 0,
+        "faces": 0,
+        "reason": None,
+    }
+    if not out.is_file():
+        result["reason"] = "File does not exist"
+        return result
+    if result["size_bytes"] <= 0:
+        result["reason"] = "File is empty"
+        return result
+    try:
+        if fmt in {"glb", "gltf", "obj", "ply", "stl"}:
+            loaded = trimesh.load(str(out), force="mesh")
+            if isinstance(loaded, trimesh.Scene):
+                geoms = [g for g in loaded.geometry.values() if isinstance(g, trimesh.Trimesh)]
+                if not geoms:
+                    result["reason"] = "No triangle geometry found"
+                    return result
+                loaded = geoms[0] if len(geoms) == 1 else trimesh.util.concatenate(geoms)
+            if not isinstance(loaded, trimesh.Trimesh) or len(loaded.vertices) == 0 or len(loaded.faces) == 0:
+                result["reason"] = "Parsed geometry has no vertices or faces"
+                return result
+            result["vertices"] = int(len(loaded.vertices))
+            result["faces"] = int(len(loaded.faces))
+            result["valid"] = True
+        elif fmt == "fbx":
+            head = out.read_bytes()[:128]
+            if head.startswith(b"Kaydara FBX Binary") or b"FBXHeaderExtension" in head or head.startswith(b"; FBX"):
+                result["valid"] = True
+            else:
+                result["reason"] = "Missing FBX header signature"
+        else:
+            result["reason"] = f"Unsupported validation format '{fmt}'"
+    except Exception as exc:
+        result["reason"] = f"{type(exc).__name__}: {exc}"
+    return result
 
 
 def _unique_export_stem(output_dir: Path, requested_stem: str, formats: List[str]) -> str:
@@ -29,7 +77,7 @@ def _unique_export_stem(output_dir: Path, requested_stem: str, formats: List[str
 class MeshProcessingEngine:
     """Validates, repairs, UV-unwraps, decimates, and exports 3D meshes."""
 
-    SUPPORTED_FORMATS = {"glb", "gltf", "obj", "ply", "stl"}
+    SUPPORTED_FORMATS = {"glb", "gltf", "obj", "ply", "stl", "fbx"}
 
     def __init__(self, core: Any):
         self.core = core
@@ -403,17 +451,73 @@ class MeshProcessingEngine:
             )
         out = out.with_suffix(f".{ext}")
         out.parent.mkdir(parents=True, exist_ok=True)
+        if ext == "fbx":
+            return self._export_fbx_via_blender(mesh, out)
         mesh.export(str(out), file_type=ext)
         if not out.is_file() or out.stat().st_size == 0:
             raise ValidationError(f"Export failed or produced empty file: {out}", code="EXPORT_FAILED")
+        validation = validate_export_file(out)
+        if not validation["valid"]:
+            raise ValidationError(
+                f"Export validation failed for {out.name}: {validation['reason']}",
+                code="EXPORT_VALIDATION_FAILED",
+            )
 
-        reloaded = self.load_mesh(out)
         return {
             "path": str(out),
             "format": ext,
             "size_bytes": out.stat().st_size,
-            "verified_vertices": int(len(reloaded.vertices)),
-            "verified_faces": int(len(reloaded.faces)),
+            "verified_vertices": int(validation["vertices"] or len(mesh.vertices)),
+            "verified_faces": int(validation["faces"] or len(mesh.faces)),
+            "validation": validation,
+        }
+
+    def _export_fbx_via_blender(self, mesh: trimesh.Trimesh, out: Path) -> Dict[str, Any]:
+        """Export FBX through the Blender 5.1 bridge (trimesh has no FBX writer)."""
+        controller = getattr(self.core, "blender_controller", None)
+        if controller is None:
+            raise ValidationError(
+                "FBX export requires the Blender 5.1 bridge, which is not available in this runtime.",
+                code="FBX_EXPORT_REQUIRES_BLENDER",
+            )
+        try:
+            controller.ensure_bridge()
+        except Exception as exc:
+            raise ValidationError(
+                f"FBX export requires a connected Blender 5.1 bridge: {exc}",
+                code="FBX_EXPORT_REQUIRES_BLENDER",
+            ) from exc
+        temp_glb = out.with_name(f".{out.stem}_fbx_source.glb")
+        try:
+            mesh.export(str(temp_glb), file_type="glb")
+            imported = controller.execute_operation({"action": "import_asset", "params": {"filepath": str(temp_glb)}})
+            object_name = imported.get("active_mesh")
+            export_params: Dict[str, Any] = {"filepath": str(out), "format": "fbx"}
+            if object_name:
+                export_params["object_name"] = object_name
+            result = controller.execute_operation({"action": "export_asset", "params": export_params})
+            exported_path = Path(result.get("filepath", out))
+        finally:
+            try:
+                temp_glb.unlink()
+            except OSError:
+                pass
+        if not exported_path.is_file() or exported_path.stat().st_size == 0:
+            raise ValidationError(f"Blender FBX export failed or produced empty file: {exported_path}", code="EXPORT_FAILED")
+        validation = validate_export_file(exported_path)
+        if not validation["valid"]:
+            raise ValidationError(
+                f"FBX export validation failed for {exported_path.name}: {validation['reason']}",
+                code="EXPORT_VALIDATION_FAILED",
+            )
+        return {
+            "path": str(exported_path),
+            "format": "fbx",
+            "size_bytes": exported_path.stat().st_size,
+            "verified_vertices": int(len(mesh.vertices)),
+            "verified_faces": int(len(mesh.faces)),
+            "exporter": "blender_bridge",
+            "validation": validation,
         }
 
     def process(
@@ -425,6 +529,7 @@ class MeshProcessingEngine:
         generate_uvs: bool = True,
         export_formats: Optional[List[str]] = None,
     ) -> Dict[str, Any]:
+        started = time.perf_counter()
         src = Path(mesh_path)
         mesh = self.load_mesh(src)
         before_stats = self.inspect(mesh)
@@ -473,4 +578,5 @@ class MeshProcessingEngine:
             "exports": exports,
             "before_stats": before_stats,
             "after_stats": after_stats,
+            "duration_sec": round(time.perf_counter() - started, 2),
         }

@@ -14,6 +14,7 @@ from pathlib import Path
 
 REPO_URL = "https://github.com/redmrred3-hub/REDAI1.git"
 DEFAULT_DIR = Path("/kaggle/working/REDAI1")
+DEFAULT_BRANCH = "new-things"
 
 
 def run(args: list[str], cwd: Path | None = None) -> None:
@@ -52,7 +53,7 @@ def _assert_kaggle_requirements_preserve_torch(requirements_file: Path) -> None:
             )
 
 
-def checkout(repo_dir: Path) -> Path:
+def checkout(repo_dir: Path, branch: str = DEFAULT_BRANCH) -> Path:
     if not (repo_dir / ".git").exists():
         if repo_dir.exists() and any(repo_dir.iterdir()):
             raise RuntimeError(
@@ -60,31 +61,31 @@ def checkout(repo_dir: Path) -> Path:
                 "the script will not overwrite or delete existing files."
             )
         repo_dir.parent.mkdir(parents=True, exist_ok=True)
-        run(["git", "clone", "--branch", "main", REPO_URL, str(repo_dir)])
+        run(["git", "clone", "--branch", branch, REPO_URL, str(repo_dir)])
     else:
-        # Kaggle must always build from the single canonical main branch.
         # Switching branches is intentionally non-destructive: Git refuses if
         # the current checkout has conflicting uncommitted changes.
-        run(["git", "fetch", "origin", "main"], cwd=repo_dir)
-        run(["git", "switch", "main"], cwd=repo_dir)
-        run(["git", "pull", "--ff-only", "origin", "main"], cwd=repo_dir)
+        run(["git", "fetch", "origin", branch], cwd=repo_dir)
+        run(["git", "switch", branch], cwd=repo_dir)
+        run(["git", "pull", "--ff-only", "origin", branch], cwd=repo_dir)
 
-    branch = subprocess.check_output(
+    current = subprocess.check_output(
         ["git", "branch", "--show-current"], cwd=repo_dir, text=True
     ).strip()
-    if branch != "main":
-        raise RuntimeError(f"Expected canonical branch 'main', found '{branch}'.")
+    if current != branch:
+        raise RuntimeError(f"Expected branch '{branch}', found '{current}'.")
     return repo_dir.resolve()
 
 
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--repo-dir", type=Path, default=DEFAULT_DIR)
+    parser.add_argument("--branch", default=DEFAULT_BRANCH, help="Git branch to check out (default: new-things).")
     parser.add_argument("--install-deps", action="store_true")
     parser.add_argument("--skip-blender-install", action="store_true", help="Skip installing Blender inside the Kaggle runtime.")
     args = parser.parse_args()
 
-    root = checkout(args.repo_dir)
+    root = checkout(args.repo_dir, branch=args.branch)
     os.chdir(root)
     if str(root) not in sys.path:
         sys.path.insert(0, str(root))

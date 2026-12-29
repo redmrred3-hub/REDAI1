@@ -7,9 +7,11 @@ def _plan(core, prompt):
 
 
 def test_it_refers_to_the_object_being_created(isolated_core):
-    ops = _plan(isolated_core, "Make a sphere with a gold material, bevel it, make it hover, export as OBJ")
+    ops = _plan(isolated_core, "Make a sphere with a gold material, bevel it, export as OBJ")
     actions = [o["action"] for o in ops]
-    assert "create_primitive" in actions and "animate_object" in actions
+    assert "create_primitive" in actions and "export_asset" in actions
+    # Character animation actions are no longer part of the general 3D allowlist.
+    assert "animate_object" not in actions
 
 
 @pytest.mark.parametrize("word,expected", [("OBJ", "obj"), ("STL", "stl"), ("FBX", "fbx"), ("GLB", "glb")])

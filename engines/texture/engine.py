@@ -5,9 +5,11 @@ import importlib.util
 import logging
 from pathlib import Path
 import sys
+import time
 from typing import Any, Dict, Optional
 
 from core.exceptions import GenerationError, GPUConstraintError
+from core.performance import performance_summary, record_performance, reset_gpu_peak
 from core.task_manager import TaskManager
 
 from engines.texture.pbr_generator import (
@@ -55,6 +57,53 @@ class MaterialTextureEngine:
     def __init__(self, core: Any):
         self.core = core
         self.task_manager = core.tasks
+        self._register_paint_model()
+
+    PAINT_MODEL_NAME = "hunyuan3d_paint"
+
+    def _register_paint_model(self) -> None:
+        """Register Hunyuan3D-Paint as a managed model so it is built once and staged like the shape DiT."""
+        min_vram = float(self.core.config.get("gpu.min_paint_vram_gb", 15.5))
+        self.core.models.register(
+            name=self.PAINT_MODEL_NAME,
+            stage="texture",
+            loader=self._build_paint_pipeline,
+            unloader=self._drop_paint_pipeline,
+            min_vram_gb=min_vram,
+            metadata={"backbone": "Hunyuan3D-Paint"},
+        )
+
+    def _build_paint_pipeline(self) -> Any:
+        ds = self.core.config.dataset_paths()
+        repo = ds["hunyuan_repo"]
+        paint_root = repo / "hy3dpaint"
+        for p in (repo, paint_root):
+            if str(p) not in sys.path:
+                sys.path.insert(0, str(p))
+
+        # Keep imports, configuration and construction inside the load so
+        # extension imports and constructors that allocate CUDA state are
+        # covered by the caller's failure cleanup.
+        try:
+            from torchvision_fix import apply_fix
+
+            apply_fix()
+        except Exception:
+            pass
+
+        from hy3dpaint.textureGenPipeline import Hunyuan3DPaintConfig, Hunyuan3DPaintPipeline
+
+        max_views = max(2, min(16, int(self.core.config.get("texture.paint_max_num_view", 6))))
+        resolution = max(128, min(1024, int(self.core.config.get("texture.paint_resolution", 512))))
+        conf = Hunyuan3DPaintConfig(max_num_view=max_views, resolution=resolution)
+        conf.multiview_pretrained_path = str(ds["dataset_root"])
+        conf.multiview_cfg_path = str(paint_root / "cfgs" / "hunyuan-paint-pbr.yaml")
+        conf.custom_pipeline = str(paint_root / "hunyuanpaintpbr")
+        return Hunyuan3DPaintPipeline(conf)
+
+    @staticmethod
+    def _drop_paint_pipeline(pipeline: Any) -> None:
+        del pipeline
 
     def hunyuan_paint_status(self) -> Dict[str, Any]:
         ds = self.core.config.dataset_paths()
@@ -64,6 +113,7 @@ class MaterialTextureEngine:
         mesh_inpaint = importlib.util.find_spec("mesh_inpaint_processor") is not None
         gpu = self.core.hardware.gpu_status()
         free_vram = float(gpu.get("free_vram_gb", 0.0))
+        total_vram = float(gpu.get("total_vram_gb", free_vram) or free_vram)
         min_vram = float(self.core.config.get("gpu.min_paint_vram_gb", 15.5))
 
         reasons = []
@@ -77,6 +127,11 @@ class MaterialTextureEngine:
             reasons.append("Compiled C++ extension 'mesh_inpaint_processor' is not installed")
         if not gpu.get("cuda_available"):
             reasons.append("CUDA GPU unavailable")
+        elif total_vram > 0 and total_vram < min_vram:
+            reasons.append(
+                f"GPU total VRAM ({total_vram:.2f} GB) is below the {min_vram:.1f} GB Hunyuan3D-Paint needs "
+                "(a Kaggle T4 exposes about 14.56 GB usable); procedural PBR fallback will be used"
+            )
         elif free_vram < min_vram:
             reasons.append(f"Free VRAM ({free_vram:.2f} GB) below recommended {min_vram:.1f} GB for Hunyuan3D-Paint")
 
@@ -87,40 +142,39 @@ class MaterialTextureEngine:
             "custom_rasterizer_installed": custom_rasterizer,
             "mesh_inpaint_processor_installed": mesh_inpaint,
             "free_vram_gb": free_vram,
+            "total_vram_gb": total_vram,
             "min_vram_gb": min_vram,
             "blocking_reasons": reasons,
         }
 
+    def _assert_paint_vram_ok(self) -> None:
+        """Refuse to launch Hunyuan3D-Paint when VRAM cannot hold it (e.g. Kaggle T4 ~14.56 GB)."""
+        gpu = self.core.hardware.gpu_status()
+        if not gpu.get("cuda_available"):
+            return
+        free_vram = float(gpu.get("free_vram_gb", 0.0))
+        total_vram = float(gpu.get("total_vram_gb", free_vram) or free_vram)
+        min_vram = float(self.core.config.get("gpu.min_paint_vram_gb", 15.5))
+        if total_vram < min_vram or free_vram < min_vram:
+            raise GPUConstraintError(
+                f"Hunyuan3D-Paint needs about {min_vram:.1f} GB free VRAM; this GPU reports "
+                f"{total_vram:.2f} GB total / {free_vram:.2f} GB free. Use the procedural PBR fallback instead.",
+                code="PAINT_INSUFFICIENT_VRAM",
+                recoverable=True,
+            )
+
     def _run_hunyuan_paint(self, mesh_path: Path, image_path: Path, output_glb: Path) -> Dict[str, Any]:
+        self._assert_paint_vram_ok()
         with self.core.models.exclusive():
-            # Unload all previously loaded GPU models (e.g. shape DiT) before loading Paint on limited VRAM
-            self.core.models.unload_all()
-            ds = self.core.config.dataset_paths()
-            repo = ds["hunyuan_repo"]
-            paint_root = repo / "hy3dpaint"
-            for p in (repo, paint_root):
-                if str(p) not in sys.path:
-                    sys.path.insert(0, str(p))
-
-            pipeline = None
+            # The managed model manager stages the GPU: other pipelines are
+            # unloaded when VRAM needs them gone, and a warm Paint pipeline is
+            # reused on repeated material requests.
             try:
-                # Keep imports, configuration and construction inside the cleanup
-                # scope: extension imports and constructors may allocate CUDA state.
-                try:
-                    from torchvision_fix import apply_fix
-
-                    apply_fix()
-                except Exception:
-                    pass
-
-                from hy3dpaint.textureGenPipeline import Hunyuan3DPaintConfig, Hunyuan3DPaintPipeline
-
-                conf = Hunyuan3DPaintConfig(max_num_view=6, resolution=512)
-                conf.multiview_pretrained_path = str(ds["dataset_root"])
-                conf.multiview_cfg_path = str(paint_root / "cfgs" / "hunyuan-paint-pbr.yaml")
-                conf.custom_pipeline = str(paint_root / "hunyuanpaintpbr")
-
-                pipeline = Hunyuan3DPaintPipeline(conf)
+                pipeline = self.core.models.acquire(self.PAINT_MODEL_NAME, require_cuda=False)
+            except Exception:
+                self.core.models.clear_cuda_cache()
+                raise
+            try:
                 out_obj = output_glb.with_suffix(".obj")
                 pipeline(mesh_path=str(mesh_path), image_path=str(image_path), output_mesh_path=str(out_obj), save_glb=True)
                 final_glb = out_obj.with_suffix(".glb")
@@ -129,8 +183,6 @@ class MaterialTextureEngine:
                 if not output_glb.is_file() or output_glb.stat().st_size <= 0:
                     raise RuntimeError("Hunyuan3D-Paint completed without producing a non-empty GLB output.")
             finally:
-                if pipeline is not None:
-                    del pipeline
                 self.core.models.clear_cuda_cache()
 
             return {
@@ -450,6 +502,30 @@ class MaterialTextureEngine:
         )
         out_glb.parent.mkdir(parents=True, exist_ok=True)
         paint_status = self.hunyuan_paint_status()
+        started = time.perf_counter()
+        reset_gpu_peak()
+
+        def _with_performance(result: Dict[str, Any]) -> Dict[str, Any]:
+            duration = round(time.perf_counter() - started, 2)
+            result["duration_sec"] = duration
+            result["performance"] = performance_summary(
+                duration,
+                output={
+                    "file": Path(result.get("glb_path") or result.get("mesh_path") or out_glb).name,
+                    "texture_resolution": result.get("texture_resolution"),
+                    "maps": sorted((result.get("texture_maps") or {}).keys()),
+                },
+            )
+            try:
+                record_performance(
+                    self.core,
+                    "texture",
+                    {"duration_sec": duration, "engine": result.get("engine"),
+                     "gpu_memory": result["performance"].get("gpu_memory"), "output": result["performance"].get("output")},
+                )
+            except Exception:
+                pass
+            return result
 
         # Blender's current material action creates a material datablock but
         # does not export a textured mesh. Use the complete CPU PBR packer here.
@@ -458,7 +534,7 @@ class MaterialTextureEngine:
                 result = self._run_hunyuan_paint(src, Path(image_path), out_glb)
                 result["paint_status"] = paint_status
                 self.core.understanding.context.active_mesh_path = str(out_glb)
-                return result
+                return _with_performance(result)
             except Exception as exc:
                 log.warning("Hunyuan3D-Paint failed; falling back to CPU PBR: %s", exc)
                 paint_status["runtime_error"] = f"{type(exc).__name__}: {exc}"
@@ -541,7 +617,7 @@ class MaterialTextureEngine:
                         "material_source": dataset_maps["material_source"],
                         "material_source_type": dataset_maps["material_source_type"],
                     })
-                    return blender_result
+                    return _with_performance(blender_result)
                 final_path = pack_pbr_glb(
                     mesh=mesh,
                     maps=generated["maps"],
@@ -551,7 +627,7 @@ class MaterialTextureEngine:
                 color_mode = "procedural_pbr_fallback"
                 engine_name = "RED_AI_PBR_Engine"
             self.core.understanding.context.active_mesh_path = str(final_path)
-            return {
+            return _with_performance({
                 "engine": engine_name,
                 "paint_used": False,
                 "paint_status": paint_status,
@@ -566,7 +642,7 @@ class MaterialTextureEngine:
                 "glb_path": str(final_path),
                 "size_bytes": final_path.stat().st_size,
                 "blender_executed": bool(blender_result),
-            }
+            })
         except Exception as exc:
             log.exception("Procedural PBR generation failed")
             raise GenerationError(

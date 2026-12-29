@@ -17,7 +17,6 @@ class IntentMatch:
 _BLENDER_PATTERNS = re.compile(
     r"\b(blender|open blender|bpy|cube|sphere|cylinder|table|chair|camera|lighting|light|"
     r"unwrap|uvs?|bevel|subdivide|decimate|remesh|modifier|scene|collection|move|rotate|scale|"
-    r"animate|animation|turntable|rig|rigging|armature|skeleton|bones?|skinning|keyframe|"
     r"hard\s*ops|hardops|hops|boxcutter|box\s*cutter|render\s+preview)\b",
     re.IGNORECASE,
 )
@@ -31,11 +30,7 @@ _EXPLICIT_MATERIAL_REQUEST = re.compile(
     re.IGNORECASE,
 )
 _BAKE_PATTERNS = re.compile(
-    r"\b(bake|baked|baking)\b.*\b(ao|ambient occlusion|normal|roughness|combined|diffuse|curvature|cavity|textures?|maps?|pbr|anim|animation|keyframes?)\b|\bbake\s+(?:ao|normals?|textures?|maps?|animation|action)\b",
-    re.IGNORECASE,
-)
-_ANIM_PATTERNS = re.compile(
-    r"\b(animate|animation|turntable|rig|rigging|armature|skeleton|bones?|keyframe|walk\s*cycle|idle\s*pose|hover\s*anim|wave\s*anim)\b",
+    r"\b(bake|baked|baking)\b.*\b(ao|ambient occlusion|normal|roughness|combined|diffuse|curvature|cavity|textures?|maps?|pbr)\b|\bbake\s+(?:ao|normals?|textures?|maps?)\b",
     re.IGNORECASE,
 )
 _BLENDER_DIRECT_PHRASES = (
@@ -56,10 +51,6 @@ _BLENDER_DIRECT_PHRASES = (
     "hops",
     "boxcutter",
     "box cutter",
-    "armature",
-    "rig",
-    "turntable",
-    "animate",
     "render preview",
 )
 _GEOMETRY_PATTERNS = re.compile(
@@ -105,7 +96,7 @@ def classify_intent(
     def _collect_secondary(exclude: str) -> None:
         if exclude != "material_texture" and (_EXPLICIT_MATERIAL_REQUEST.search(lower) or (_BAKE_PATTERNS.search(lower) and "blender" not in lower)):
             _append_unique(secondary, "material_texture")
-        if exclude != "blender_operation" and ("blender" in lower or _ANIM_PATTERNS.search(lower)):
+        if exclude != "blender_operation" and "blender" in lower:
             _append_unique(secondary, "blender_operation")
 
     if has_image and (not text or _IMAGE_REF_PATTERNS.search(lower) or not _BLENDER_PATTERNS.search(lower)):
@@ -125,10 +116,9 @@ def classify_intent(
         reasons.append("Conversational question or 3D engineering advisory request detected")
         return IntentMatch("assistant_advice", 0.90, [], reasons)
 
-    # Explicit Blender / animation / rigging / Cycles-baking command
+    # Explicit Blender / Cycles-baking command
     wants_blender_direct = (
         "blender" in lower
-        or ("bake" in lower and _ANIM_PATTERNS.search(lower))
         or (
             _BLENDER_PATTERNS.search(lower)
             and any(kw in lower for kw in _BLENDER_DIRECT_PHRASES)
@@ -140,7 +130,7 @@ def classify_intent(
         and "in blender" not in lower
         and "open blender" not in lower
     ):
-        reasons.append("Explicit Blender operation, animation, rigging, or scene instruction detected")
+        reasons.append("Explicit Blender operation or scene instruction detected")
         if _EXPLICIT_MATERIAL_REQUEST.search(lower):
             _append_unique(secondary, "material_texture")
         return IntentMatch("blender_operation", 0.93, secondary, reasons)
@@ -171,7 +161,7 @@ def classify_intent(
 
     if has_mesh and _BLENDER_PATTERNS.search(lower):
         _collect_secondary("blender_operation")
-        return IntentMatch("blender_operation", 0.84, secondary, ["Mesh context with Blender/animation keywords"])
+        return IntentMatch("blender_operation", 0.84, secondary, ["Mesh context with Blender keywords"])
 
     if text:
         reasons.append("Defaulting free-form object description to Text-to-3D pipeline")
