@@ -104,3 +104,12 @@ Still on `new-things` only (never merged to `main`).
 - **Fix:** export validation and terrain 16-bit PNG export.
 
 Verification: CPU tests pass (93 tests, including new tests for T4 paint gating, false-success rejection, reference-image Blender workflow, texture action validation, export validation, ZIP manifest and performance log). No Kaggle GPU inference or live Blender run was performed.
+
+
+## Bridge reliability and generic object animation update
+
+- Added fail-closed Blender operation result normalization. Ambiguous and malformed responses are not treated as completed; explicit skipped responses remain skipped.
+- Blender processing now rejects a supplied reference-image path that does not exist instead of silently dropping the image-texturing request.
+- Added allowlisted, validated generic object transform keyframes through Blender's main-thread action dispatcher. This is for props, machinery, vehicles, and environmental objects; it does not add character creation or humanoid workflows.
+- The existing Blender bridge already dispatches bpy operations through a main-thread queue; the implementation retains that design rather than introducing a second socket server.
+- Scenario MCP remains an optional connector and is not selected as a geometry fallback until a live server's tool names, schemas, transport, and returned asset format have been verified.
