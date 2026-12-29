@@ -352,6 +352,22 @@ def test_blender_result_evaluator_is_fail_closed():
     assert evaluate_blender_result({"message": "maybe"}) == OpStatus.FAILED
 
 
+def test_animation_controller_helper_uses_generic_allowlisted_action(isolated_core):
+    controller = isolated_core.blender_controller
+    calls = []
+    def fake_execute(op, **kwargs):
+        calls.append(op)
+        return {"ok": True, "keyframes": 2}
+    controller.execute_operation = fake_execute
+    result = controller.animate_object("Gear_A", [
+        {"frame": 1, "rotation_deg": [0, 0, 0]},
+        {"frame": 24, "rotation_deg": [0, 0, 360]},
+    ])
+    assert result["ok"] is True
+    assert calls[0]["action"] == "animate_object"
+    assert calls[0]["params"]["object_name"] == "Gear_A"
+
+
 def test_animation_operation_validation():
     valid = validate_blender_operation({
         "action": "animate_object",
