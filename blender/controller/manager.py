@@ -15,6 +15,7 @@ import time
 from typing import Any, Deque, Dict, List, Optional
 
 from blender.communication.client import BlenderSocketClient
+from blender.communication.result_check import OpStatus, evaluate_blender_result
 from blender.validation.schema import validate_blender_operation
 from core.exceptions import BlenderConnectionError
 
@@ -297,7 +298,10 @@ class BlenderController:
         preset = blender_material_preset(material_preset)
         reference_image = Path(image_path).expanduser().resolve() if image_path else None
         if reference_image is not None and not reference_image.is_file():
-            reference_image = None
+            raise FileNotFoundError(
+                f"Reference image not found: {reference_image}. "
+                "Provide an existing PNG, JPG, JPEG, or WEBP image."
+            )
         started = time.perf_counter()
         bridge = self.ensure_bridge()
         steps: List[Dict[str, Any]] = []
@@ -305,8 +309,22 @@ class BlenderController:
         def _step(action: str, params: Dict[str, Any], required: bool = False) -> Optional[Dict[str, Any]]:
             try:
                 res = self.execute_operation({"action": action, "params": params})
-                steps.append({"action": action, "status": "completed"})
-                return res
+                status = evaluate_blender_result(res, action)
+                if status == OpStatus.FAILED:
+                    detail = (res or {}).get("error") or (res or {}).get("message") or "Blender returned an unsuccessful result."
+                    raise BlenderConnectionError(
+                        f"{action} failed: {detail}",
+                        code="BLENDER_EXECUTION_ERROR",
+                        recoverable=True,
+                    )
+                if status == OpStatus.NOT_EXECUTED:
+                    raise BlenderConnectionError(
+                        f"{action} returned no verifiable execution result.",
+                        code="BLENDER_EMPTY_RESULT",
+                        recoverable=True,
+                    )
+                steps.append({"action": action, "status": status})
+                return res if status == OpStatus.COMPLETED else None
             except Exception as exc:
                 steps.append({"action": action, "status": "failed", "error": str(exc)})
                 if required:
