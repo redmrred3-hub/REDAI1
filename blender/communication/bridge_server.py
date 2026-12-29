@@ -29,6 +29,7 @@ ALLOWED_ACTIONS = {
     "build_procedural_prop",
     "import_asset",
     "transform_object",
+    "animate_object",
     "modify_geometry",
     "cleanup_mesh",
     "hardops_workflow",
@@ -1277,6 +1278,45 @@ def execute_bpy_action(action: str, params: Dict[str, Any], confirmed: bool = Fa
             result["file_data_base64"] = base64.b64encode(filepath.read_bytes()).decode("ascii")
             result["filename"] = filepath.name
         return result
+
+    if action == "animate_object":
+        obj = _resolve_object(bpy, params.get("object_name"))
+        if obj is None:
+            return {"ok": False, "error": "Animation target object was not found."}
+        keyframes = params.get("keyframes") or []
+        if not keyframes:
+            return {"ok": False, "error": "animate_object requires at least one keyframe."}
+        _ensure_object_mode(bpy)
+        previous_frame = int(bpy.context.scene.frame_current)
+        inserted = 0
+        try:
+            for item in keyframes:
+                frame = int(item["frame"])
+                if frame < 0:
+                    return {"ok": False, "error": "Animation frame numbers must be non-negative."}
+                bpy.context.scene.frame_set(frame)
+                if "location" in item:
+                    obj.location = tuple(float(v) for v in item["location"])
+                    obj.keyframe_insert(data_path="location", frame=frame, group="RED AI Object Motion")
+                    inserted += 1
+                if "rotation_deg" in item:
+                    obj.rotation_mode = "XYZ"
+                    obj.rotation_euler = tuple(math.radians(float(v)) for v in item["rotation_deg"])
+                    obj.keyframe_insert(data_path="rotation_euler", frame=frame, group="RED AI Object Motion")
+                    inserted += 1
+                if "scale" in item:
+                    obj.scale = tuple(float(v) for v in item["scale"])
+                    obj.keyframe_insert(data_path="scale", frame=frame, group="RED AI Object Motion")
+                    inserted += 1
+            if inserted == 0:
+                return {"ok": False, "error": "Keyframes contained no location, rotation_deg, or scale channels."}
+            scene = bpy.context.scene
+            scene.frame_start = min(scene.frame_start, min(int(k["frame"]) for k in keyframes))
+            scene.frame_end = max(scene.frame_end, max(int(k["frame"]) for k in keyframes))
+            return {"ok": True, "object_name": obj.name, "keyframes": len(keyframes), "channels_inserted": inserted,
+                    "frame_start": scene.frame_start, "frame_end": scene.frame_end}
+        finally:
+            bpy.context.scene.frame_set(previous_frame)
 
     if action == "delete_object":
         if not confirmed:
