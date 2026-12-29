@@ -454,6 +454,17 @@ class BlenderController:
             pass
         return result
 
+    def animate_object(
+        self,
+        object_name: str,
+        keyframes: List[Dict[str, Any]],
+    ) -> Dict[str, Any]:
+        """Create generic object transform keyframes (not a character animation workflow)."""
+        return self.execute_operation({
+            "action": "animate_object",
+            "params": {"object_name": object_name, "keyframes": keyframes},
+        })
+
     def execute_operation(
         self,
         op: Dict[str, Any],
