@@ -339,3 +339,53 @@ def test_image_generation_appends_performance_record(isolated_core, tmp_path, mo
     records = recent_performance(isolated_core, limit=5)
     assert records and records[0]["stage"] == "image_to_3d"
     assert "duration_sec" in records[0]
+
+def test_blender_result_evaluator_is_fail_closed():
+    from blender.communication.result_check import OpStatus, evaluate_blender_result
+
+    assert evaluate_blender_result({"ok": True, "status": "completed"}) == OpStatus.COMPLETED
+    assert evaluate_blender_result({"status": "completed"}) == OpStatus.COMPLETED
+    assert evaluate_blender_result({"status": "skipped"}) == OpStatus.SKIPPED
+    assert evaluate_blender_result({"ok": False, "error": "nope"}) == OpStatus.FAILED
+    assert evaluate_blender_result(None) == OpStatus.NOT_EXECUTED
+    assert evaluate_blender_result("not-json") == OpStatus.FAILED
+    assert evaluate_blender_result({"message": "maybe"}) == OpStatus.FAILED
+
+
+def test_animation_operation_validation():
+    valid = validate_blender_operation({
+        "action": "animate_object",
+        "params": {
+            "object_name": "Gear_A",
+            "keyframes": [
+                {"frame": 1, "rotation_deg": [0, 0, 0]},
+                {"frame": 24, "rotation_deg": [0, 0, 360], "location": [0, 0, 1]},
+            ],
+        },
+    })
+    assert valid["params"]["object_name"] == "Gear_A"
+    assert valid["params"]["keyframes"][1]["frame"] == 24
+
+    with pytest.raises(ValidationError):
+        validate_blender_operation({
+            "action": "animate_object",
+            "params": {"object_name": "Gear_A", "keyframes": [{"frame": 1}]},
+        })
+    with pytest.raises(ValidationError):
+        validate_blender_operation({
+            "action": "animate_object",
+            "params": {"object_name": "Gear_A", "keyframes": [
+                {"frame": 24, "location": [0, 0, 0]},
+                {"frame": 12, "location": [1, 0, 0]},
+            ]},
+        })
+
+
+def test_blender_reference_image_invalid_path_is_not_silently_ignored(isolated_core, tmp_path):
+    mesh = tmp_path / "input.glb"
+    trimesh.creation.box().export(str(mesh))
+    with pytest.raises(FileNotFoundError, match="Reference image not found"):
+        isolated_core.blender_controller.process_mesh_in_blender(
+            mesh, image_path=tmp_path / "missing-reference.png"
+        )
+
