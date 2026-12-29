@@ -347,6 +347,7 @@ def test_blender_result_evaluator_is_fail_closed():
     assert evaluate_blender_result({"status": "completed"}) == OpStatus.COMPLETED
     assert evaluate_blender_result({"status": "skipped"}) == OpStatus.SKIPPED
     assert evaluate_blender_result({"ok": False, "error": "nope"}) == OpStatus.FAILED
+    assert evaluate_blender_result({"ok": False, "status": "skipped"}) == OpStatus.FAILED
     assert evaluate_blender_result(None) == OpStatus.NOT_EXECUTED
     assert evaluate_blender_result("not-json") == OpStatus.FAILED
     assert evaluate_blender_result({"message": "maybe"}) == OpStatus.FAILED
