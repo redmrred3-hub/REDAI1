@@ -29,6 +29,7 @@ ACTION_SPECS: Dict[str, Dict[str, Any]] = {
     "build_wooden_table": {"destructive": False, "description": "Build a multi-part procedural wooden table in Blender."},
     "build_procedural_prop": {"destructive": False, "description": "Build a multi-part barrel, crate, pillar, pedestal, or archway in Blender."},
     "import_asset": {"destructive": False, "description": "Import a validated 3D asset file into the Blender scene."},
+    "animate_object": {"destructive": False, "description": "Create general non-character object transform keyframes."},
     "transform_object": {"destructive": False, "description": "Translate, rotate, or scale a named or active object."},
     "modify_geometry": {"destructive": False, "description": "Apply safe geometry modifiers (subdivide, bevel, decimate, etc.)."},
     "cleanup_mesh": {"destructive": False, "description": "Merge duplicate vertices, remove loose/degenerate geometry, fix normals, and shade smooth."},
@@ -118,6 +119,46 @@ def validate_blender_operation(
         if not (0.05 <= scale <= 100.0):
             raise ValidationError("Prop scale must be between 0.05 and 100.0.", code="INVALID_PARAM")
         params["scale"] = scale
+
+    elif action == "animate_object":
+        object_name = str(params.get("object_name", "")).strip()
+        if not object_name:
+            raise ValidationError("animate_object requires object_name.", code="MISSING_OBJECT")
+        keyframes = params.get("keyframes")
+        if not isinstance(keyframes, list) or not keyframes or len(keyframes) > 1000:
+            raise ValidationError("animate_object requires 1..1000 keyframes.", code="INVALID_KEYFRAMES")
+        normalized = []
+        previous_frame = -1
+        for item in keyframes:
+            if not isinstance(item, dict):
+                raise ValidationError("Each animation keyframe must be an object.", code="INVALID_KEYFRAMES")
+            frame = item.get("frame")
+            if isinstance(frame, bool) or not isinstance(frame, int) or not (0 <= frame <= 100000):
+                raise ValidationError("Animation frame must be an integer between 0 and 100000.", code="INVALID_KEYFRAMES")
+            if frame <= previous_frame:
+                raise ValidationError("Animation keyframes must be ordered by strictly increasing frame.", code="INVALID_KEYFRAMES")
+            previous_frame = frame
+            key = {"frame": frame}
+            for field, limit in (("location", 100000.0), ("rotation_deg", 360000.0), ("scale", 200.0)):
+                if field not in item:
+                    continue
+                values = item[field]
+                if not isinstance(values, (list, tuple)) or len(values) != 3:
+                    raise ValidationError(f"Animation {field} must contain exactly three numbers.", code="INVALID_KEYFRAMES")
+                try:
+                    values = [float(v) for v in values]
+                except (TypeError, ValueError, OverflowError) as exc:
+                    raise ValidationError(f"Animation {field} must contain finite numbers.", code="INVALID_KEYFRAMES") from exc
+                if any(not math.isfinite(v) or abs(v) > limit for v in values):
+                    raise ValidationError(f"Animation {field} contains an out-of-range value.", code="INVALID_KEYFRAMES")
+                if field == "scale" and any(abs(v) < 0.005 for v in values):
+                    raise ValidationError("Animation scale components must have magnitude >= 0.005.", code="INVALID_KEYFRAMES")
+                key[field] = values
+            if len(key) == 1:
+                raise ValidationError("Each keyframe must contain location, rotation_deg, or scale.", code="INVALID_KEYFRAMES")
+            normalized.append(key)
+        params["object_name"] = object_name
+        params["keyframes"] = normalized
 
     elif action == "transform_object":
         vector_limits = {
