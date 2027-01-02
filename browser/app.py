@@ -515,7 +515,6 @@ def build_gradio_interface():
                 allow_procedural_fallback=bool(allow_fallback),
                 project_colors=bool(project_colors),
                 enhance_prompt=bool(enhance_p),
-                profile=str(profile).lower().replace(" ", "_"),
             )
             generated = res["glb_path"]
             final_mesh, post = _postprocess_generated_mesh(
