@@ -48,10 +48,18 @@ def available_presets(core: Any) -> Dict[str, Dict[str, int]]:
     return merged
 
 
-def resolve_preset(core: Any, name: str) -> Dict[str, int]:
-    """Return one preset's values by name (case-insensitive)."""
-    presets = available_presets(core)
-    key = str(name or "").strip().lower()
-    if key not in presets:
-        raise KeyError(f"Unknown speed preset '{name}'. Available: {', '.join(presets)}")
-    return presets[key]
+def available_profiles(core: Any) -> list[str]:
+    """Return available profile names."""
+    return list(available_presets(core).keys())
+
+
+def profile_label(name: str) -> str:
+    """Format a human-readable label for a profile/preset name."""
+    clean = str(name or "").strip().lower()
+    labels = {
+        "fast": "Fast (Low VRAM / Quick Preview)",
+        "balanced": "Balanced (Recommended Standard)",
+        "detailed": "Detailed (High Quality / Heavy VRAM)",
+    }
+    return labels.get(clean, clean.title())
+
