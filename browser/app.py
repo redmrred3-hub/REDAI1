@@ -16,7 +16,7 @@ if str(ROOT) not in sys.path:
 
 import gradio as gr
 from core import RedAIError, get_core
-from core.presets import available_profiles, profile_label
+from core.presets import available_presets, available_profiles, profile_label
 from engines.texture.pbr_generator import MATERIAL_PRESETS
 
 RED_AI_LOGO = """
