@@ -16,7 +16,7 @@ if str(ROOT) not in sys.path:
 
 import gradio as gr
 from core import RedAIError, get_core
-from core.presets import available_presets
+from core.presets import available_profiles, profile_label
 from engines.texture.pbr_generator import MATERIAL_PRESETS
 
 RED_AI_LOGO = """
@@ -223,42 +223,138 @@ def _library_table_and_choices(core, query: str = "", project: Optional[str] = N
     return rows, choices
 
 
-def _make_asset_download_bundle(asset_path: str | Path) -> str:
-    """Bundle a generated mesh and its same-stem texture/material sidecars into one download."""
+def _make_asset_download_bundle(asset_path: str | Path, metadata: Optional[Dict[str, Any]] = None) -> str:
+    """Bundle a mesh, its texture folders, previews and a manifest into one download ZIP."""
     asset = Path(asset_path).resolve()
     if not asset.is_file():
         return str(asset)
     bundle = asset.with_name(f"{asset.stem}_asset_bundle.zip")
-    candidates = [asset]
+    candidates: List[Path] = [asset]
+    texture_dirs: List[Path] = []
     for candidate in asset.parent.iterdir():
         if candidate.is_file() and candidate != bundle and (
             candidate.stem == asset.stem or candidate.stem.startswith(asset.stem + "_")
         ):
             if candidate not in candidates:
                 candidates.append(candidate)
-    texture_dir = asset.parent / f"{asset.stem}_textures"
+        elif candidate.is_dir() and (candidate.name == f"{asset.stem}_textures" or candidate.name.startswith(f"{asset.stem}_blender_")):
+            if candidate.is_dir() and candidate.name in {f"{asset.stem}_textures", f"{asset.stem}_baked"}:
+                texture_dirs.append(candidate)
+    if asset.parent.is_dir():
+        for candidate in asset.parent.glob("*preview*.png"):
+            if candidate.is_file() and candidate not in candidates and candidate.stem.startswith(asset.stem):
+                candidates.append(candidate)
+    manifest = {
+        "asset": asset.name,
+        "created_at": __import__("datetime").datetime.now(__import__("datetime").timezone.utc).isoformat(),
+        "files": [],
+    }
+    if isinstance(metadata, dict):
+        manifest["metadata"] = {k: v for k, v in metadata.items() if isinstance(k, str) and k in {
+            "pipeline", "engine", "pipeline_mode", "profile", "duration_sec", "timings", "performance",
+            "postprocess", "texture_resolution", "material_preset", "color_mode", "exports", "geometry",
+            "blender_executed", "blender_object", "blender_transfer", "message", "reference_image",
+            "baked_maps_dir", "preview_path", "texture_maps", "paint_used",
+        }}
     with zipfile.ZipFile(bundle, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=4) as archive:
         for candidate in sorted(candidates):
             archive.write(candidate, arcname=candidate.name)
-        if texture_dir.is_dir():
+            manifest["files"].append({"name": candidate.name, "size_bytes": candidate.stat().st_size})
+        for texture_dir in texture_dirs:
             for sidecar in sorted(texture_dir.rglob("*")):
                 if sidecar.is_file():
-                    archive.write(sidecar, arcname=str(Path("textures") / sidecar.relative_to(texture_dir)))
+                    arc = str(Path("textures") / sidecar.relative_to(texture_dir))
+                    archive.write(sidecar, arcname=arc)
+                    manifest["files"].append({"name": arc, "size_bytes": sidecar.stat().st_size})
+        archive.writestr("manifest.json", json.dumps(manifest, indent=2, default=str))
     return str(bundle)
+
+
+def _render_performance_html(core) -> str:
+    """Render the recent generation/processing performance reports for the Studio."""
+    try:
+        from core.performance import recent_performance
+        records = recent_performance(core, limit=12)
+    except Exception:
+        records = []
+    if not records:
+        return _render_result_card("Performance Reports", [("Status", "No reports yet")], "Run a generation, material or Blender process to record timings and GPU memory.")
+    rows = []
+    for rec in records:
+        timings = rec.get("timings") or {}
+        gpu = rec.get("gpu_memory") or {}
+        stage = str(rec.get("stage") or "-")
+        when = str(rec.get("timestamp") or "")[:19].replace("T", " ")
+        duration = rec.get("duration_sec")
+        load_s = timings.get("load_seconds")
+        infer_s = timings.get("inference_seconds")
+        peak = gpu.get("peak_allocated_mb")
+        output = rec.get("output") or {}
+        out_name = output.get("file") or output.get("object") or ""
+        detail = []
+        if load_s is not None:
+            detail.append(f"load {load_s}s")
+        if infer_s is not None:
+            detail.append(f"infer {infer_s}s")
+        if peak:
+            detail.append(f"peak {peak} MB")
+        rows.append(
+            f"<tr><td>{_esc(when)}</td><td>{_esc(stage)}</td><td>{_esc(str(duration) + 's' if duration is not None else '-')}</td>"
+            f"<td>{_esc(', '.join(detail) or '-')}</td><td>{_esc(str(out_name))}</td></tr>"
+        )
+    table = (
+        "<div class='m-card'><div class='m-card-head'><span>Performance Reports</span>"
+        "<span class='m-pill ok'>Latest first</span></div>"
+        "<table style='width:100%;border-collapse:collapse;font-size:0.78rem'>"
+        "<thead><tr><th style='text-align:left'>When (UTC)</th><th style='text-align:left'>Stage</th>"
+        "<th style='text-align:left'>Duration</th><th style='text-align:left'>Detail</th><th style='text-align:left'>Output</th></tr></thead>"
+        f"<tbody>{''.join(rows)}</tbody></table></div>"
+    )
+    return table
+
 
 def build_gradio_interface():
     core = get_core()
-    preset_values = available_presets(core)
-    preset_labels = {name.capitalize(): values for name, values in preset_values.items()}
-    default_preset_label = "Balanced" if "Balanced" in preset_labels else next(iter(preset_labels))
+    profile_values = available_profiles(core)
+    profile_labels = {profile_label(name): values for name, values in profile_values.items()}
+    default_profile_label = profile_label("balanced")
 
-    def _apply_speed_preset(label: str):
-        values = preset_labels.get(label or "", preset_values.get("balanced", {}))
+    def _profile_updates(label: str):
+        values = profile_labels.get(label or "", profile_values.get("balanced", {}))
+        steps = int(values.get("steps", core.config.get("generation.default_steps", 20)))
+        guidance = float(values.get("guidance", core.config.get("image_to_3d.default_guidance", 5.0)))
+        octree = int(values.get("octree_resolution", core.config.get("generation.default_octree_resolution", 192)))
+        texture_res = int(values.get("texture_resolution", 1024))
+        return steps, guidance, octree, texture_res
+
+    def _apply_text_profile(label: str):
+        steps, _guidance, octree, texture_res = _profile_updates(label)
+        return gr.update(value=steps), gr.update(value=octree), gr.update(value=texture_res)
+
+    def _apply_image_profile(label: str):
+        steps, guidance, octree, texture_res = _profile_updates(label)
         return (
-            gr.update(value=int(values.get("steps", core.config.get("generation.default_steps", 20)))),
-            gr.update(value=int(values.get("octree_resolution", core.config.get("generation.default_octree_resolution", 192)))),
-            gr.update(value=int(values.get("texture_resolution", 1024))),
+            gr.update(value=steps),
+            gr.update(value=guidance),
+            gr.update(value=octree),
+            gr.update(value=texture_res),
         )
+
+    def _performance_rows(result: Dict[str, Any]) -> List[tuple]:
+        rows: List[tuple] = []
+        perf = result.get("performance") or {}
+        timings = perf.get("timings") or result.get("timings") or {}
+        if timings.get("load_seconds") is not None:
+            rows.append(("Model load", f"{timings['load_seconds']} s"))
+        if timings.get("inference_seconds") is not None:
+            rows.append(("Shape inference", f"{timings['inference_seconds']} s"))
+        material = ((result.get("postprocess") or {}).get("material") or {}) if isinstance(result.get("postprocess"), dict) else {}
+        if isinstance(material, dict) and material.get("duration_sec") is not None:
+            rows.append(("Texture stage", f"{material['duration_sec']} s"))
+        gpu = perf.get("gpu_memory") or {}
+        if gpu.get("cuda_available"):
+            rows.append(("GPU peak", f"{gpu.get('peak_allocated_mb', 0)} MB"))
+        return rows
 
     def _file_box(label: str, height: Optional[int] = None, interactive: bool = True):
         kw: Dict[str, Any] = {"label": label, "interactive": interactive}
@@ -365,18 +461,37 @@ def build_gradio_interface():
         core.understanding.context.active_mesh_path = str(record["mesh_path"])
         return record
 
-    def _postprocess_generated_mesh(mesh_path, prompt, apply_pbr, material_preset, texture_res):
-        """Apply optional PBR materials; RED AI focuses on static 3D asset creation."""
+    def _postprocess_generated_mesh(mesh_path, prompt, apply_pbr, material_preset, texture_res, image_path=None, optimize_faces: int = 0):
+        """Optional mesh optimization and PBR materials; the reference image feeds image-based texturing."""
         final_mesh = str(mesh_path)
-        report = {"material": None, "warnings": []}
+        report = {"material": None, "geometry": None, "warnings": []}
+        try:
+            target_faces = int(optimize_faces or 0)
+        except (TypeError, ValueError):
+            target_faces = 0
+        if target_faces > 0:
+            try:
+                geo_res = core.geometry.process(
+                    mesh_path=final_mesh,
+                    output_path=final_mesh,
+                    optimize=True,
+                    target_faces=target_faces,
+                    generate_uvs=True,
+                    export_formats=["glb"],
+                )
+                final_mesh = geo_res.get("mesh_path") or final_mesh
+                report["geometry"] = geo_res
+            except Exception as exc:
+                report["warnings"].append(f"Geometry optimization: {type(exc).__name__}: {exc}")
         if apply_pbr:
             try:
                 material = core.texture.apply_material(
                     mesh_path=final_mesh,
                     prompt=prompt or "",
                     preset=material_preset,
+                    image_path=image_path,
                     resolution=int(texture_res),
-                    prefer_hunyuan_paint=False,
+                    prefer_hunyuan_paint=None,
                     project_image_colors=False,
                     use_blender_bridge=True,
                     bake_mesh_maps=True,
@@ -389,7 +504,7 @@ def build_gradio_interface():
 
     def _run_text3d(prompt: str, style: str, steps: int, octree: int, seed: int,
                     allow_fallback: bool, project_colors: bool, enhance_p: bool,
-                    apply_pbr: bool, material_preset: str, texture_res: int):
+                    apply_pbr: bool, material_preset: str, texture_res: int, profile: str, optimize_faces: int = 0):
         try:
             res = core.text_to_3d.generate(
                 prompt=prompt,
@@ -400,10 +515,12 @@ def build_gradio_interface():
                 allow_procedural_fallback=bool(allow_fallback),
                 project_colors=bool(project_colors),
                 enhance_prompt=bool(enhance_p),
+                profile=str(profile).lower().replace(" ", "_"),
             )
             generated = res["glb_path"]
             final_mesh, post = _postprocess_generated_mesh(
                 generated, prompt, apply_pbr, material_preset, texture_res,
+                image_path=res.get("reference_image"), optimize_faces=int(optimize_faces or 0),
             )
             record = _register_generated_asset(final_mesh, "text_to_3d", prompt, metadata={"pipeline": "text_to_3d", "postprocess": {key: (value.get("status") if isinstance(value, dict) else None) for key, value in post.items() if key != "warnings"}, "warnings": post.get("warnings", [])})
             res["postprocess"] = post
@@ -419,16 +536,18 @@ def build_gradio_interface():
                     ("Mode", f"Neural {res.get('text_to_image_model') or 'T2I'} -> Hunyuan3D" if res.get("neural_generation") else f"Parametric {res.get('archetype', 'fallback')}"),
                     ("Verts / Faces", f"{geo.get('vertices', '-')} / {geo.get('faces', '-')}"),
                     ("Time", f"{res.get('duration_sec', '-')} s"),
+                    *_performance_rows(res),
                     ("Library", record["asset_id"]),
                 ],
                 note=(res.get("enhanced_prompt") or res.get("message", "")) + (f" | {warnings}" if warnings else ""),
             )
-            return final_mesh, ref_img, _make_asset_download_bundle(final_mesh), card, json.dumps(res, indent=2), _render_topbar_html(core)
+            return final_mesh, ref_img, _make_asset_download_bundle(final_mesh, res), card, json.dumps(res, indent=2), _render_topbar_html(core)
         except Exception as exc:
             raise gr.Error(f"{type(exc).__name__}: {exc}")
 
     def _run_image3d(image, steps: int, guidance: float, octree: int, seed: int, rembg: bool,
-                     project_colors: bool, apply_pbr: bool, material_preset: str, texture_res: int):
+                     project_colors: bool, apply_pbr: bool, material_preset: str, texture_res: int, profile: str,
+                     optimize_faces: int = 0):
         if image is None:
             raise gr.Error("Upload a reference image first.")
         try:
@@ -441,11 +560,12 @@ def build_gradio_interface():
                 remove_background=bool(rembg),
                 project_colors=bool(project_colors),
                 export_formats=["glb"],
+                profile=str(profile).lower().replace(" ", "_"),
             )
             generated = res["glb_path"]
             final_mesh, post = _postprocess_generated_mesh(
                 generated, "Image-to-3D generated asset", apply_pbr, material_preset,
-                texture_res,
+                texture_res, image_path=image, optimize_faces=int(optimize_faces or 0),
             )
             record = _register_generated_asset(
                 final_mesh, "image_to_3d", "Image-to-3D generated asset",
@@ -463,11 +583,12 @@ def build_gradio_interface():
                     ("Color", res.get("color_mode")),
                     ("Verts / Faces", f"{geo.get('vertices', '-')} / {geo.get('faces', '-')}"),
                     ("Time", f"{res.get('duration_sec', '-')} s"),
+                    *_performance_rows(res),
                     ("Library", record["asset_id"]),
                 ],
                 note=(res.get("message", "") + (f" | {warnings}" if warnings else "")),
             )
-            return final_mesh, _make_asset_download_bundle(final_mesh), card, json.dumps(res, indent=2), _render_topbar_html(core)
+            return final_mesh, _make_asset_download_bundle(final_mesh, res), card, json.dumps(res, indent=2), _render_topbar_html(core)
         except Exception as exc:
             raise gr.Error(f"{type(exc).__name__}: {exc}")
 
@@ -514,7 +635,7 @@ def build_gradio_interface():
             return (
                 str(final_mesh),
                 str(albedo) if albedo else None,
-                _make_asset_download_bundle(final_mesh),
+                _make_asset_download_bundle(final_mesh, result),
                 card,
                 json.dumps(result, indent=2, default=str),
             )
@@ -586,35 +707,6 @@ def build_gradio_interface():
                 ],
             )
             return heightmap, card, json.dumps(res, indent=2)
-        except Exception as exc:
-            raise gr.Error(f"{type(exc).__name__}: {exc}")
-
-    def _run_full_pipeline(prompt: str, image_file, mesh_file, allow_fallback: bool,
-                           do_material: bool, do_optimize: bool,
-                           target_faces: int, texture_res: int):
-        image_target = _resolve_file(image_file)
-        mesh_target = _resolve_file(mesh_file)
-        try:
-            res = core.run_asset_pipeline(
-                prompt=prompt or "",
-                image_path=image_target,
-                mesh_path=mesh_target,
-                allow_procedural_fallback=bool(allow_fallback),
-                apply_material=bool(do_material),
-                optimize_mesh=bool(do_optimize),
-                target_faces=int(target_faces),
-                texture_resolution=int(texture_res),
-            )
-            card = _render_result_card(
-                "RED AI Pipeline",
-                [
-                    ("Status", res["status"]),
-                    ("Final GLB", Path(res["final_mesh"]).name),
-                    ("Stages", ", ".join(res["stages"].keys())),
-                ],
-                note="This builds the requested artifacts; live GPU/Blender execution is verified separately.",
-            )
-            return res["final_mesh"], res["final_mesh"], card, json.dumps(res, indent=2)
         except Exception as exc:
             raise gr.Error(f"{type(exc).__name__}: {exc}")
 
@@ -694,6 +786,7 @@ def build_gradio_interface():
             )
             bundle_file = None
             if live_exec:
+                core.blender_controller.ensure_bridge()
                 exec_res = core.blender_controller.execute_batch(plan["operations"], confirm_destructive=bool(confirm_dest))
                 summary = _render_result_card(
                     "Blender Execution",
@@ -716,22 +809,80 @@ def build_gradio_interface():
         except RedAIError as exc:
             raise gr.Error(str(exc))
 
-    def _save_settings(steps, guidance, octree, flashvdm, rembg, max_faces, pbr_res, blender_exe):
+    def _save_settings(steps, guidance, octree, keep_warm, rembg, max_faces, pbr_res, paint_views, paint_res, blender_exe):
         core.config.set("generation.default_steps", int(steps))
+        core.config.set("image_to_3d.default_steps", int(steps))
         core.config.set("generation.default_guidance", float(guidance))
+        core.config.set("image_to_3d.default_guidance", float(guidance))
         core.config.set("generation.default_octree_resolution", int(octree))
-        core.config.set("generation.enable_flashvdm", bool(flashvdm))
-        core.config.set("generation.enable_background_removal", bool(rembg))
+        core.config.set("image_to_3d.default_octree_resolution", int(octree))
+        core.config.set("gpu.keep_models_warm", bool(keep_warm))
+        core.config.set("image_to_3d.enable_background_removal", bool(rembg))
         core.config.set("geometry.target_max_faces", int(max_faces))
-        core.config.set("materials.default_texture_resolution", int(pbr_res))
+        core.config.set("texture.default_texture_resolution", int(pbr_res))
+        core.config.set("texture.paint_max_num_view", int(paint_views))
+        core.config.set("texture.paint_resolution", int(paint_res))
         core.config.set("blender.executable_path", str(blender_exe or "").strip())
         saved_path = core.config.save_user_config()
         card = _render_result_card(
             "Settings Saved",
-            [("File", saved_path.name), ("Steps", steps), ("Octree", octree), ("FlashVDM", "On" if flashvdm else "Off")],
+            [
+                ("File", saved_path.name),
+                ("Steps", steps),
+                ("Octree", octree),
+                ("Keep models warm", "On" if keep_warm else "Off"),
+                ("Paint views / resolution", f"{paint_views} / {paint_res}"),
+            ],
             note=f"Saved to {saved_path}",
         )
         return card, json.dumps(core.config.to_dict(), indent=2), _render_topbar_html(core)
+
+    def _blender_health():
+        try:
+            res = core.blender_controller.health_check(launch_if_needed=True)
+            card = _render_result_card(
+                "Blender Bridge Health",
+                [
+                    ("Connected", "Yes" if res.get("connected") else "No"),
+                    ("Blender detected", "Yes" if res.get("blender_detected") else "No"),
+                    ("Executable", Path(res["executable"]).name if res.get("executable") else "-"),
+                    ("Version", res.get("version") or "-"),
+                    ("Endpoint", f"{res.get('host', core.blender_controller.host)}:{res.get('port', core.blender_controller.port)}"),
+                ],
+                note=res.get("error") or "Blender 5.1.1 bridge is connected.",
+            )
+            return card, json.dumps(res, indent=2, default=str)
+        except RedAIError as exc:
+            raise gr.Error(str(exc))
+
+    def _blender_process_active(export_format: str, render_preview: bool, reference_image, bake_maps: bool):
+        mesh = core.understanding.context.active_mesh_path
+        if not mesh or not Path(mesh).is_file():
+            raise gr.Error("Generate or select an active 3D model first.")
+        try:
+            result = core.blender_controller.process_mesh_in_blender(
+                mesh_path=mesh,
+                export_formats=[export_format] if export_format else ["glb"],
+                render_preview=bool(render_preview),
+                image_path=_resolve_file(reference_image),
+                bake_types=["AO", "NORMAL"] if bake_maps else None,
+            )
+            step_summary = "; ".join(f"{step['action']}: {step['status']}" for step in result.get("steps", []))
+            rows = [
+                ("Result", "OK" if result.get("ok") else "Completed with issues"),
+                ("Object", result.get("object_name") or "-"),
+                ("Texturing", result.get("texturing_mode") or "-"),
+                ("Exports", ", ".join(item["format"] for item in result.get("exports", [])) or "-"),
+                ("Preview render", "Yes" if result.get("preview_path") else "No"),
+                ("Time", f"{result.get('duration_sec', '-')} s"),
+            ]
+            note = step_summary
+            if result.get("export_failures"):
+                note += " | export failures: " + ", ".join(f"{item['format']} ({item.get('error')})" for item in result["export_failures"])
+            card = _render_result_card("Blender Processing", rows, note=note)
+            return card, result.get("preview_path"), json.dumps(result, indent=2, default=str)
+        except Exception as exc:
+            raise gr.Error(f"{type(exc).__name__}: {exc}")
 
     def _create_backup():
         res = core.storage.create_backup_archive(include_outputs=True)
@@ -776,12 +927,11 @@ def build_gradio_interface():
 
         with gr.Tabs() as main_tabs:
             with gr.Tab("Dashboard", id="dashboard"):
-                # Top Row: 5 Quick-Access Feature Cards
+                # Top Row: Quick-Access Feature Cards
                 with gr.Row():
                     q_t23d = gr.Button("Text to 3D — Create from text", elem_classes=["quick-card-btn"])
                     q_i23d = gr.Button("Image to 3D — Convert image to 3D", elem_classes=["quick-card-btn"])
-                    q_prev = gr.Button("3D Preview — View, edit & export", elem_classes=["quick-card-btn"])
-                    q_mat = gr.Button("Materials — PBR textures & shaders", elem_classes=["quick-card-btn"])
+                    q_lib = gr.Button("Model Library — Assets, mesh tools & materials", elem_classes=["quick-card-btn"])
                     q_bl = gr.Button("Blender Control — Automate Blender 5.1", elem_classes=["quick-card-btn"])
 
                 # Prominent AI Command Input Section
@@ -806,7 +956,7 @@ def build_gradio_interface():
                         cmd_btn = gr.Button("Execute Command", variant="primary", scale=1)
                     with gr.Row():
                         sugg1 = gr.Button("Create a futuristic military vehicle", size="sm")
-                        sugg2 = gr.Button("Build a sci-fi bipedal mech robot", size="sm")
+                        sugg2 = gr.Button("Create a futuristic sci-fi rover", size="sm")
                         sugg3 = gr.Button("Inspect active mesh topology and UVs", size="sm")
                         cmd_fallback = gr.Checkbox(value=True, label="CPU 3D fallback if no CUDA")
                         cmd_clear = gr.Button("Clear", size="sm", scale=0)
@@ -843,8 +993,7 @@ def build_gradio_interface():
                     s_btn.click(lambda label: label, inputs=[s_btn], outputs=[cmd_in], queue=False)
                 q_t23d.click(lambda: gr.Tabs(selected="text_to_3d"), outputs=[main_tabs], queue=False)
                 q_i23d.click(lambda: gr.Tabs(selected="image_to_3d"), outputs=[main_tabs], queue=False)
-                q_prev.click(lambda: gr.Tabs(selected="preview"), outputs=[main_tabs], queue=False)
-                q_mat.click(lambda: gr.Tabs(selected="materials"), outputs=[main_tabs], queue=False)
+                q_lib.click(lambda: gr.Tabs(selected="library"), outputs=[main_tabs], queue=False)
                 q_bl.click(lambda: gr.Tabs(selected="blender"), outputs=[main_tabs], queue=False)
 
             with gr.Tab("Text-to-3D", id="text_to_3d"):
@@ -852,7 +1001,7 @@ def build_gradio_interface():
                     with gr.Column(scale=1):
                         t_prompt = gr.Textbox(label="Prompt", placeholder="Describe the 3D model you want to create")
                         t_style = gr.Textbox(label="Style", value="realistic")
-                        t_preset = gr.Dropdown(choices=list(preset_labels), value=default_preset_label, label="Speed / detail preset")
+                        t_preset = gr.Dropdown(choices=list(profile_labels), value=default_profile_label, label="Generation profile (Fast / Balanced / High Quality)")
                         with gr.Row():
                             t_steps = gr.Slider(10, 50, value=int(core.config.get("generation.default_steps", 20)), step=5, label="3D Steps")
                             t_seed = gr.Number(value=1234, label="Seed")
@@ -864,7 +1013,8 @@ def build_gradio_interface():
                             t_pbr = gr.Checkbox(value=True, label="Generate PBR maps + apply in Blender when local bridge is connected")
                             t_mat_preset = gr.Dropdown(choices=list(MATERIAL_PRESETS.keys()), value="military_armor", label="Material preset")
                             t_tex_res = gr.Radio([512, 1024, 2048], value=1024, label="Texture resolution")
-                        t_preset.change(_apply_speed_preset, inputs=[t_preset], outputs=[t_steps, t_octree, t_tex_res], queue=False)
+                            t_opt_faces = gr.Number(value=0, precision=0, label="Optimize mesh to target faces (0 = off)")
+                        t_preset.change(_apply_text_profile, inputs=[t_preset], outputs=[t_steps, t_octree, t_tex_res], queue=False)
                         t_btn = gr.Button("Generate 3D", variant="primary")
                         t_ref_img = gr.Image(label="Generated Concept Image", interactive=False, height=160)
                         t_card = gr.HTML()
@@ -874,14 +1024,14 @@ def build_gradio_interface():
                 with gr.Accordion("Generation Report", open=False):
                     t_status = gr.Code(label="Result JSON", language="json")
                 t_gen_event = t_btn.click(_run_text3d, [t_prompt, t_style, t_steps, t_octree, t_seed, t_fallback, t_proj, t_enhance,
-                    t_pbr, t_mat_preset, t_tex_res],
+                    t_pbr, t_mat_preset, t_tex_res, t_preset, t_opt_faces],
                     [t_model, t_ref_img, t_dl, t_card, t_status, hero_banner], concurrency_limit=1, concurrency_id="gpu")
 
             with gr.Tab("Image-to-3D", id="image_to_3d"):
                 with gr.Row():
                     with gr.Column(scale=1):
                         i_img = gr.Image(label="Reference Image", type="filepath", height=230)
-                        i_preset = gr.Dropdown(choices=list(preset_labels), value=default_preset_label, label="Speed / detail preset")
+                        i_preset = gr.Dropdown(choices=list(profile_labels), value=default_profile_label, label="Generation profile (Fast / Balanced / High Quality)")
                         with gr.Row():
                             i_steps = gr.Slider(10, 50, value=int(core.config.get("generation.default_steps", 20)), step=5, label="3D Steps")
                             i_cfg = gr.Slider(1.0, 8.0, value=5.0, step=0.5, label="Guidance")
@@ -890,11 +1040,12 @@ def build_gradio_interface():
                             i_seed = gr.Number(value=1234, label="Seed")
                         with gr.Accordion("Options — Processing & Materials", open=False):
                             i_rembg = gr.Checkbox(value=True, label="Remove Background")
-                            i_proj_color = gr.Checkbox(value=False, label="Project Input Colors (extra processing)")
+                            i_proj_color = gr.Checkbox(value=False, label="Use reference image as texture (image projection)")
                             i_pbr = gr.Checkbox(value=True, label="Generate PBR material maps")
                             i_mat_preset = gr.Dropdown(choices=list(MATERIAL_PRESETS.keys()), value="military_armor", label="Material preset")
                             i_tex_res = gr.Radio([512, 1024, 2048], value=1024, label="Texture resolution")
-                        i_preset.change(_apply_speed_preset, inputs=[i_preset], outputs=[i_steps, i_oct, i_tex_res], queue=False)
+                            i_opt_faces = gr.Number(value=0, precision=0, label="Optimize mesh to target faces (0 = off)")
+                        i_preset.change(_apply_image_profile, inputs=[i_preset], outputs=[i_steps, i_cfg, i_oct, i_tex_res], queue=False)
                         i_btn = gr.Button("Generate 3D", variant="primary")
                         i_card = gr.HTML()
                         i_dl = _file_box("Download Model + Textures Bundle", height=90, interactive=False)
@@ -903,47 +1054,10 @@ def build_gradio_interface():
                 with gr.Accordion("Generation Report", open=False):
                     i_status = gr.Code(label="Result JSON", language="json")
                 i_gen_event = i_btn.click(_run_image3d, [i_img, i_steps, i_cfg, i_oct, i_seed, i_rembg, i_proj_color,
-                    i_pbr, i_mat_preset, i_tex_res],
+                    i_pbr, i_mat_preset, i_tex_res, i_preset, i_opt_faces],
                     [i_model, i_dl, i_card, i_status, hero_banner], concurrency_limit=1, concurrency_id="gpu")
 
-            with gr.Tab("3D Preview", id="preview"):
-                with gr.Row():
-                    with gr.Column(scale=1):
-                        p_file = _file_box("Mesh File (uses active mesh if empty)", height=110)
-                        with gr.Row():
-                            p_opt = gr.Checkbox(value=False, label="Decimate / Optimize")
-                            p_faces = gr.Number(value=25000, label="Target Faces")
-                        p_btn = gr.Button("Repair Geometry & Unwrap UVs", variant="primary")
-                        p_card = gr.HTML()
-                        p_dl = _file_box("Download Asset", height=90, interactive=False)
-                    with gr.Column(scale=2):
-                        p_model = gr.Model3D(label="Mesh Viewport", height=560)
-                with gr.Accordion("Technical Report", open=False):
-                    p_report = gr.Code(label="Report JSON", language="json")
-                p_btn.click(_process_mesh, [p_file, p_opt, p_faces], [p_model, p_dl, p_card, p_report])
-
-            with gr.Tab("Materials", id="materials", visible=False):
-                with gr.Row():
-                    with gr.Column(scale=1):
-                        with gr.Row():
-                            m_file = _file_box("Mesh (optional)", height=130)
-                            m_img = gr.Image(label="Image (optional)", type="filepath", height=130)
-                        m_proj = gr.Checkbox(value=False, label="Project Image Colors instead of PBR Preset")
-                        with gr.Row():
-                            m_preset = gr.Dropdown(choices=list(MATERIAL_PRESETS.keys()), value="military_armor", label="PBR Preset")
-                            m_res = gr.Radio([512, 1024], value=1024, label="Texture Size")
-                        m_prompt = gr.Textbox(label="Material Prompt", placeholder="weathered olive military armor")
-                        m_btn = gr.Button("Apply Material", variant="primary")
-                        m_tex_prev = gr.Image(label="Generated Albedo Texture", interactive=False, height=160)
-                        m_card = gr.HTML()
-                        m_dl = _file_box("Download Textured GLB", height=90, interactive=False)
-                    with gr.Column(scale=2):
-                        m_model = gr.Model3D(label="Material Viewport", height=580)
-                with gr.Accordion("Material Details", open=False):
-                    m_out = gr.Code(label="Report JSON", language="json")
-                m_btn.click(_apply_material, [m_file, m_preset, m_prompt, m_res, m_img, m_proj], [m_model, m_tex_prev, m_dl, m_card, m_out], concurrency_limit=1, concurrency_id="gpu")
-
-            with gr.Tab("Model Library"):
+            with gr.Tab("Model Library", id="library"):
                 with gr.Row():
                     lib_q = gr.Textbox(label="Search", placeholder="Search assets...", scale=3)
                     lib_project = gr.Dropdown(choices=init_project_choices, value=init_active_project, label="Project filter", scale=2)
@@ -981,79 +1095,86 @@ def build_gradio_interface():
                 t_gen_event.then(_refresh_library, [lib_q, lib_project], [lib_table, lib_pick])
                 i_gen_event.then(_refresh_library, [lib_q, lib_project], [lib_table, lib_pick])
 
+                with gr.Accordion("Mesh Tools — Repair geometry & unwrap UVs", open=False):
+                    with gr.Row():
+                        with gr.Column(scale=1):
+                            p_file = _file_box("Mesh File (uses active mesh if empty)", height=110)
+                            with gr.Row():
+                                p_opt = gr.Checkbox(value=False, label="Decimate / Optimize")
+                                p_faces = gr.Number(value=25000, label="Target Faces")
+                            p_btn = gr.Button("Repair Geometry & Unwrap UVs", variant="primary")
+                            p_card = gr.HTML()
+                            p_dl = _file_box("Download Asset", height=90, interactive=False)
+                        with gr.Column(scale=2):
+                            p_model = gr.Model3D(label="Mesh Viewport", height=560)
+                    with gr.Accordion("Technical Report", open=False):
+                        p_report = gr.Code(label="Report JSON", language="json")
+                    p_btn.click(_process_mesh, [p_file, p_opt, p_faces], [p_model, p_dl, p_card, p_report])
+
+                with gr.Accordion("Materials — PBR preset or reference image texture", open=False):
+                    with gr.Row():
+                        with gr.Column(scale=1):
+                            with gr.Row():
+                                m_file = _file_box("Mesh (optional)", height=130)
+                                m_img = gr.Image(label="Image (optional)", type="filepath", height=130)
+                            m_proj = gr.Checkbox(value=False, label="Project Image Colors instead of PBR Preset")
+                            with gr.Row():
+                                m_preset = gr.Dropdown(choices=list(MATERIAL_PRESETS.keys()), value="military_armor", label="PBR Preset")
+                                m_res = gr.Radio([512, 1024], value=1024, label="Texture Size")
+                            m_prompt = gr.Textbox(label="Material Prompt", placeholder="weathered olive military armor")
+                            m_btn = gr.Button("Apply Material", variant="primary")
+                            m_tex_prev = gr.Image(label="Generated Albedo Texture", interactive=False, height=160)
+                            m_card = gr.HTML()
+                            m_dl = _file_box("Download Textured GLB", height=90, interactive=False)
+                        with gr.Column(scale=2):
+                            m_model = gr.Model3D(label="Material Viewport", height=580)
+                    with gr.Accordion("Material Details", open=False):
+                        m_out = gr.Code(label="Report JSON", language="json")
+                    m_btn.click(_apply_material, [m_file, m_preset, m_prompt, m_res, m_img, m_proj], [m_model, m_tex_prev, m_dl, m_card, m_out], concurrency_limit=1, concurrency_id="gpu")
+
+                with gr.Accordion("Mesh Optimization", open=False):
+                    gr.Markdown("Repair topology, generate UVs, and request quadric mesh reduction. If no supported decimator is available, RED AI preserves the original topology and reports why.")
+                    with gr.Row():
+                        o_mesh = _file_box("Mesh to Optimize")
+                        o_faces = gr.Number(value=100000, precision=0, label="Target faces")
+                        o_run = gr.Button("Optimize Mesh", variant="primary")
+                    o_file = _file_box("Optimized GLB")
+                    o_card = gr.HTML()
+                    with gr.Accordion("Optimization Report", open=False):
+                        o_report = gr.Code(label="Optimization JSON", language="json")
+                    o_run.click(_run_optimization, [o_mesh, o_faces], [o_file, o_card, o_report])
+
             with gr.Tab("Blender Control", id="blender"):
                 with gr.Row():
                     with gr.Column(scale=1):
-                        b_prompt = gr.Textbox(label="Blender 5.1 Instruction", placeholder="Rig biped armature + turntable 120 frames / Bake AO + Normal / HOps bevel / Export FBX or GLB")
+                        b_prompt = gr.Textbox(label="Blender 5.1 Instruction", placeholder="Clean mesh + unwrap UVs / Bake AO + Normal / HOps bevel / Setup lighting + render preview / Export FBX or GLB")
                         with gr.Row():
                             b_q1 = gr.Button("HOps + BoxCutter")
                             b_q2 = gr.Button("Bake AO + Normal")
-                            b_q3 = gr.Button("Rig + Turntable")
+                            b_q3 = gr.Button("Clean + UV + PBR")
                             b_q4 = gr.Button("Export FBX")
                         b_live = gr.Checkbox(value=False, label="Execute on Live Blender 5.1 Bridge")
                         b_conf = gr.Checkbox(value=False, label="Confirm Destructive Operations")
                         b_btn = gr.Button("Run Blender Action", variant="primary")
                         b_dl = _file_box("Instruction Bundle", height=90, interactive=False)
+                        b_health_btn = gr.Button("Connect / Health Check Blender Bridge")
+                        b_proc_format = gr.Radio(["glb", "fbx", "obj", "stl"], value="glb", label="Blender export format")
+                        b_proc_render = gr.Checkbox(value=True, label="Render preview image")
+                        b_proc_bake = gr.Checkbox(value=False, label="Bake AO + Normal maps in Cycles")
+                        b_ref_img = gr.Image(label="Reference image texture for Blender (optional)", type="filepath", height=140)
+                        b_proc_btn = gr.Button("Process Active Model in Blender (cleanup · UV · PBR · export)")
+                        b_prev = gr.Image(label="Blender Preview Render", interactive=False, height=220)
                     with gr.Column(scale=1):
                         b_cards = gr.HTML(_render_result_card("Blender 5.1 Bridge", [("Mode", "Allowlisted bpy Actions")], "Enter an instruction or pick a preset."))
                 with gr.Accordion("Raw Payload", open=False):
                     b_out = gr.Code(label="Payload JSON", language="json")
                 b_q1.click(lambda: "Cut 3 vents on front with boxcutter, hard ops bevel width 0.02, unwrap UVs", outputs=[b_prompt])
                 b_q2.click(lambda: "Unwrap UVs, bake AO and normal textures 1024px", outputs=[b_prompt])
-                b_q3.click(lambda: "Add biped rig armature, animate turntable 120 frames, add camera and studio lighting", outputs=[b_prompt])
+                b_q3.click(lambda: "Import the active asset, clean the mesh, unwrap UVs, add a PBR material, studio lighting and a preview render", outputs=[b_prompt])
                 b_q4.click(lambda: "Export selected asset as FBX", outputs=[b_prompt])
                 b_btn.click(_blender_run, [b_prompt, b_live, b_conf], [b_cards, b_dl, b_out])
-
-            with gr.Tab("Settings"):
-                with gr.Row():
-                    with gr.Column(scale=1):
-                        s_steps = gr.Slider(10, 50, value=int(core.config.get("generation.default_steps", 20)), step=5, label="Default Steps (15–20 for faster drafts)")
-                        s_guidance = gr.Slider(1.0, 10.0, value=float(core.config.get("generation.default_guidance", 5.0)), step=0.5, label="Default Guidance")
-                        s_octree = gr.Radio([192, 256, 320, 384], value=int(core.config.get("generation.default_octree_resolution", 256)), label="Default Resolution")
-                        s_flash = gr.Checkbox(value=bool(core.config.get("generation.enable_flashvdm", True)), label="Enable FlashVDM Fast Decoding")
-                        s_rembg = gr.Checkbox(value=bool(core.config.get("generation.enable_background_removal", True)), label="Enable Background Removal")
-                    with gr.Column(scale=1):
-                        s_faces = gr.Number(value=int(core.config.get("geometry.target_max_faces", 100000)), label="Target Max Faces")
-                        s_pbr_res = gr.Radio([512, 1024, 2048], value=int(core.config.get("materials.default_texture_resolution", 1024)), label="Default Texture Resolution")
-                        s_blender_exe = gr.Textbox(value=str(core.config.get("blender.executable_path", "") or ""), label="Blender 5.1 Path")
-                with gr.Row():
-                    s_save_btn = gr.Button("Save Settings", variant="primary")
-                    s_bkp_btn = gr.Button("Create Backup ZIP")
-                s_card = gr.HTML()
-                s_bkp_file = _file_box("Download Backup ZIP", height=90, interactive=False)
-                with gr.Accordion("Raw Config", open=False):
-                    s_out = gr.Code(label="Active Config", language="json", value=json.dumps(core.config.to_dict(), indent=2))
-                s_save_btn.click(
-                    _save_settings,
-                    [s_steps, s_guidance, s_octree, s_flash, s_rembg, s_faces, s_pbr_res, s_blender_exe],
-                    [s_card, s_out, hero_banner],
-                )
-                s_bkp_btn.click(_create_backup, outputs=[s_bkp_file, s_card])
-
-            with gr.Tab("Complete Pipeline", id="pipeline"):
-                gr.Markdown("Run the full asset path from prompt, reference image, or existing mesh through geometry repair, UVs, PBR materials, and optimization.")
-                with gr.Row():
-                    with gr.Column(scale=2):
-                        p_prompt = gr.Textbox(label="Asset description", lines=3, placeholder="Describe the asset to create, or leave blank when using an image or mesh.")
-                        p_image = _file_box("Reference Image (optional)")
-                        p_mesh = _file_box("Existing Mesh (optional)")
-                        p_fallback = gr.Checkbox(value=True, label="Allow procedural fallback if neural generation is unavailable")
-                    with gr.Column(scale=1):
-                        p_material = gr.Checkbox(value=True, label="Generate PBR materials")
-                        p_optimize = gr.Checkbox(value=True, label="Optimize mesh")
-                        p_faces = gr.Number(value=100000, precision=0, label="Target face count")
-                        p_texture_res = gr.Radio([256, 512, 1024, 2048], value=512, label="Texture resolution")
-                p_run = gr.Button("Run Complete RED AI Pipeline", variant="primary")
-                p_file = _file_box("Final GLB")
-                p_card = gr.HTML()
-                p_preview = _file_box("Final Mesh Path", interactive=False)
-                with gr.Accordion("Pipeline Report", open=False):
-                    p_report = gr.Code(label="Pipeline JSON", language="json")
-                p_run.click(
-                    _run_full_pipeline,
-                    [p_prompt, p_image, p_mesh, p_fallback, p_material, p_optimize, p_faces, p_texture_res],
-                    [p_file, p_preview, p_card, p_report],
-                )
+                b_health_btn.click(_blender_health, outputs=[b_cards, b_out])
+                b_proc_btn.click(_blender_process_active, [b_proc_format, b_proc_render, b_ref_img, b_proc_bake], [b_cards, b_prev, b_out])
 
             with gr.Tab("Terrain Studio", id="terrain"):
                 gr.Markdown("Generate deterministic heightfields, biome maps, LOD meshes, instance manifests, and collision meshes.")
@@ -1070,40 +1191,61 @@ def build_gradio_interface():
                     t_report = gr.Code(label="Terrain JSON", language="json")
                 t_run.click(_run_terrain, [t_prompt, t_resolution, t_seed, t_world], [t_image, t_card, t_report])
 
-            with gr.Tab("Optimization", id="optimization"):
-                gr.Markdown("Repair topology, generate UVs, and request quadric mesh reduction. If no supported decimator is available, RED AI preserves the original topology and reports why.")
+            with gr.Tab("Settings"):
                 with gr.Row():
-                    o_mesh = _file_box("Mesh to Optimize")
-                    o_faces = gr.Number(value=100000, precision=0, label="Target faces")
-                    o_run = gr.Button("Optimize Mesh", variant="primary")
-                o_file = _file_box("Optimized GLB")
-                o_card = gr.HTML()
-                with gr.Accordion("Optimization Report", open=False):
-                    o_report = gr.Code(label="Optimization JSON", language="json")
-                o_run.click(_run_optimization, [o_mesh, o_faces], [o_file, o_card, o_report])
-
-            with gr.Tab("GPU Monitor"):
+                    with gr.Column(scale=1):
+                        s_steps = gr.Slider(10, 50, value=int(core.config.get("generation.default_steps", 20)), step=5, label="Default Steps (15–20 for faster drafts)")
+                        s_guidance = gr.Slider(1.0, 10.0, value=float(core.config.get("generation.default_guidance", 5.0)), step=0.5, label="Default Guidance")
+                        s_octree = gr.Radio([192, 256, 320, 384], value=int(core.config.get("generation.default_octree_resolution", 256)), label="Default Resolution")
+                        s_warm = gr.Checkbox(value=bool(core.config.get("gpu.keep_models_warm", True)), label="Keep models warm when GPU memory allows")
+                        s_rembg = gr.Checkbox(value=bool(core.config.get("image_to_3d.enable_background_removal", True)), label="Enable Background Removal")
+                    with gr.Column(scale=1):
+                        s_faces = gr.Number(value=int(core.config.get("geometry.target_max_faces", 100000)), label="Target Max Faces")
+                        s_pbr_res = gr.Radio([512, 1024, 2048], value=int(core.config.get("texture.default_texture_resolution", 1024)), label="Default Texture Resolution")
+                        s_paint_views = gr.Slider(2, 12, value=int(core.config.get("texture.paint_max_num_view", 6)), step=1, label="Hunyuan Paint Views")
+                        s_paint_res = gr.Radio([256, 512, 768, 1024], value=int(core.config.get("texture.paint_resolution", 512)), label="Hunyuan Paint Resolution")
+                        s_blender_exe = gr.Textbox(value=str(core.config.get("blender.executable_path", "") or ""), label="Blender 5.1 Path")
                 with gr.Row():
-                    g_btn = gr.Button("Refresh", variant="primary")
-                    g_unload_btn = gr.Button("Unload Models & Free VRAM")
-                g_status_msg = gr.Textbox(label="Status", interactive=False)
-                g_html = gr.HTML(_render_gpu_dashboard(core))
-                with gr.Accordion("Raw Telemetry", open=False):
-                    g_raw = gr.Code(label="Diagnostics", language="json", value=json.dumps(core.diagnostics(), indent=2))
-                g_btn.click(
-                    lambda: (_render_gpu_dashboard(core), json.dumps(core.diagnostics(), indent=2), _render_topbar_html(core)),
-                    outputs=[g_html, g_raw, hero_banner],
-                    queue=False,
+                    s_save_btn = gr.Button("Save Settings", variant="primary")
+                    s_bkp_btn = gr.Button("Create Backup ZIP")
+                s_card = gr.HTML()
+                s_bkp_file = _file_box("Download Backup ZIP", height=90, interactive=False)
+                with gr.Accordion("Raw Config", open=False):
+                    s_out = gr.Code(label="Active Config", language="json", value=json.dumps(core.config.to_dict(), indent=2))
+                s_save_btn.click(
+                    _save_settings,
+                    [s_steps, s_guidance, s_octree, s_warm, s_rembg, s_faces, s_pbr_res, s_paint_views, s_paint_res, s_blender_exe],
+                    [s_card, s_out, hero_banner],
                 )
-                g_unload_btn.click(_unload_gpu_models, outputs=[g_html, g_status_msg, hero_banner], queue=False)
+                s_bkp_btn.click(_create_backup, outputs=[s_bkp_file, s_card])
 
-            with gr.Tab("Logs"):
-                with gr.Row():
-                    l_lvl = gr.Radio(["ALL", "INFO", "WARNING", "ERROR"], value="ALL", label="Filter", scale=4)
-                    l_btn = gr.Button("Refresh", variant="primary", scale=1)
-                l_html = gr.HTML(_render_logs_html(core, "ALL"))
-                l_btn.click(lambda lvl: _render_logs_html(core, lvl), inputs=[l_lvl], outputs=[l_html], queue=False)
-                l_lvl.change(lambda lvl: _render_logs_html(core, lvl), inputs=[l_lvl], outputs=[l_html], queue=False)
+                with gr.Accordion("GPU Monitor", open=False):
+                    with gr.Row():
+                        g_btn = gr.Button("Refresh", variant="primary")
+                        g_unload_btn = gr.Button("Unload Models & Free VRAM")
+                    g_status_msg = gr.Textbox(label="Status", interactive=False)
+                    g_html = gr.HTML(_render_gpu_dashboard(core))
+                    with gr.Accordion("Raw Telemetry", open=False):
+                        g_raw = gr.Code(label="Diagnostics", language="json", value=json.dumps(core.diagnostics(), indent=2))
+                    g_btn.click(
+                        lambda: (_render_gpu_dashboard(core), json.dumps(core.diagnostics(), indent=2), _render_topbar_html(core)),
+                        outputs=[g_html, g_raw, hero_banner],
+                        queue=False,
+                    )
+                    g_unload_btn.click(_unload_gpu_models, outputs=[g_html, g_status_msg, hero_banner], queue=False)
+
+                with gr.Accordion("System Logs", open=False):
+                    with gr.Row():
+                        l_lvl = gr.Radio(["ALL", "INFO", "WARNING", "ERROR"], value="ALL", label="Filter", scale=4)
+                        l_btn = gr.Button("Refresh", variant="primary", scale=1)
+                    l_html = gr.HTML(_render_logs_html(core, "ALL"))
+                    l_btn.click(lambda lvl: _render_logs_html(core, lvl), inputs=[l_lvl], outputs=[l_html], queue=False)
+                    l_lvl.change(lambda lvl: _render_logs_html(core, lvl), inputs=[l_lvl], outputs=[l_html], queue=False)
+
+                with gr.Accordion("Performance Reports", open=False):
+                    perf_refresh = gr.Button("Refresh Performance Reports")
+                    perf_html = gr.HTML(_render_performance_html(core))
+                    perf_refresh.click(lambda: _render_performance_html(core), outputs=[perf_html], queue=False)
 
         if telemetry_timer is not None:
             telemetry_timer.tick(_live_tick, outputs=[hero_banner, g_html], queue=False, show_progress="hidden")
