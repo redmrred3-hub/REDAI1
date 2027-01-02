@@ -560,7 +560,6 @@ def build_gradio_interface():
                 remove_background=bool(rembg),
                 project_colors=bool(project_colors),
                 export_formats=["glb"],
-                profile=str(profile).lower().replace(" ", "_"),
             )
             generated = res["glb_path"]
             final_mesh, post = _postprocess_generated_mesh(
