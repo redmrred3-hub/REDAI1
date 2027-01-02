@@ -315,7 +315,7 @@ def _render_performance_html(core) -> str:
 
 def build_gradio_interface():
     core = get_core()
-    profile_values = available_profiles(core)
+    profile_values = available_presets(core)
     profile_labels = {profile_label(name): values for name, values in profile_values.items()}
     default_profile_label = profile_label("balanced")
 
